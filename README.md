@@ -57,3 +57,7 @@ summary: top 50 artists and tracks, plus listening by hour, day and month. Frien
 - `js/ocr.js`, `js/scan.js`: screenshot reading and the review screen
 - `scripts/fetch_listeners.py`: the daily kworb copy
 - `js/game/`: Game Night (`net.js` rooms, `games.js` rules and scoring, `game.js` engine and UI)
+
+## Publishing updates
+Run `python3 scripts/stamp.py` before committing a change to any JS file. It fingerprints every module in the
+import maps of `index.html` and `game.html`, so visitors never get a mix of old and new files from their cache.
