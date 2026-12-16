@@ -5,7 +5,7 @@ import { demoPlays, PERSONAS } from './demo.js';
 import { compat, compatLabel, shared, firsts, crewShared, superlatives } from './compare.js';
 import { encode, decode, validate, safeWrappedUrl } from './share.js';
 import { spotifyEnabled, startAuth, handleCallback } from './spotify.js';
-import { artistInfo, trackCover, artistReach } from './media.js';
+import { artistInfo, trackCover, artistReach, hiRes } from './media.js';
 import { openScan } from './scan.js';
 
 // ---------- helpers ----------
@@ -88,7 +88,7 @@ function showPic(panelId, index) {
   const want = picWant = { panelId, index };
   const go = () => {
     if (picWant !== want || activePanel !== p || !img.src || !img.classList.contains('in')) return;
-    scene.setPicture(img.src, { round: cfg.round, x: +p.dataset.x || 0 });
+    scene.setPicture(hiRes(img.src), { round: cfg.round, x: +p.dataset.x || 0 }).then(ok => { if (!ok && picWant === want) scene.setPicture(img.src, { round: cfg.round, x: +p.dataset.x || 0 }); });
   };
   if (img.classList.contains('in')) go();
   else img.addEventListener('load', () => requestAnimationFrame(go), { once: true });

@@ -7,7 +7,8 @@ const C = {
   cyan: new THREE.Color('#3de0ff'), amber: new THREE.Color('#ffb84d'), ink: new THREE.Color('#f2efe8'),
 };
 const MONTH_RAMP = [C.violet, C.cyan, C.lime, C.amber, C.coral, C.violet];
-const N = 9000;
+const N = 22000;           // enough particles for a ~150×150 picture
+const DIM = Math.sqrt(9000 / N); // keep the glowing shapes as bright as they were with fewer particles
 const TAU = Math.PI * 2;
 
 function mulberry(a) {
@@ -20,7 +21,7 @@ function ramp(stops, x) {
   return tmp.copy(stops[i]).lerp(stops[i + 1], x - i);
 }
 
-export function createScene(canvas, { onLabels } = {}) {
+export function createScene(canvas, { onLabels, onMarkers } = {}) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -38,7 +39,7 @@ export function createScene(canvas, { onLabels } = {}) {
   const sizes = new Float32Array(N), seeds = new Float32Array(N);
   const r0 = mulberry(7);
   for (let i = 0; i < N; i++) {
-    sizes[i] = 0.6 + Math.pow(r0(), 3) * 2.2;
+    sizes[i] = (0.6 + Math.pow(r0(), 3) * 2.2) * .9;
     seeds[i] = r0();
     // start as a far scattered cloud so the first shape "assembles"
     pos[i * 3] = (r0() - .5) * 30; pos[i * 3 + 1] = (r0() - .5) * 30; pos[i * 3 + 2] = (r0() - .5) * 30;
@@ -50,20 +51,27 @@ export function createScene(canvas, { onLabels } = {}) {
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPixel: { value: renderer.getPixelRatio() }, uFade: { value: 1 }, uPic: { value: 0 }, uNormal: { value: 0 }, uCell: { value: .04 }, uViewH: { value: 900 } },
+    uniforms: { uTime: { value: 0 }, uPixel: { value: renderer.getPixelRatio() }, uFade: { value: 1 }, uPic: { value: 0 }, uNormal: { value: 0 }, uMouse: { value: new THREE.Vector3(99, 99, 0) }, uMouseVel: { value: new THREE.Vector2() }, uHover: { value: 0 }, uDim: { value: DIM }, uCell: { value: .04 }, uViewH: { value: 900 } },
     vertexShader: `
       uniform float uTime; uniform float uPixel; uniform float uPic; uniform float uCell; uniform float uViewH;
+      uniform vec3 uMouse; uniform vec2 uMouseVel; uniform float uHover; uniform float uDim;
       attribute vec3 aColor; attribute float aSize; attribute float aSeed;
       varying vec3 vColor; varying float vA;
       void main() {
         vec3 p = position;
-        p += 0.035 * (1. - uPic * .9) * vec3(sin(uTime * .9 + aSeed * 40.), cos(uTime * .7 + aSeed * 23.), sin(uTime * .8 + aSeed * 11.));
+        p += 0.035 * (1. - uPic * .97) * vec3(sin(uTime * .9 + aSeed * 40.), cos(uTime * .7 + aSeed * 23.), sin(uTime * .8 + aSeed * 11.));
+        // drag the cursor through a picture: particles part around it and get swept along with it
+        vec2 dm = p.xy - uMouse.xy;
+        float dist = length(dm);
+        float f = uPic * uHover * smoothstep(.7, 0., dist);
+        p.xy += (dm / max(dist, .001)) * f * f * .45 + uMouseVel * f * .3;
+        p.z += f * (.35 + .25 * sin(aSeed * 50.));
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * mv;
         // picture mode: every dot is exactly one grid cell wide (plus a little overlap) so the image reads cleanly
-        float cellPx = uCell * projectionMatrix[1][1] * uViewH * .5 / -mv.z * 1.3;
+        float cellPx = uCell * projectionMatrix[1][1] * uViewH * .5 / -mv.z * 1.6;
         gl_PointSize = mix(aSize * uPixel * (22. / -mv.z), cellPx, uPic);
-        vColor = aColor;
+        vColor = aColor * mix(uDim, 1., uPic);
         float glow = smoothstep(26., 5., -mv.z) * (0.75 + 0.25 * sin(uTime * 2. + aSeed * 60.));
         vA = mix(glow, 1., uPic);
       }`,
@@ -97,6 +105,7 @@ export function createScene(canvas, { onLabels } = {}) {
     return new THREE.CanvasTexture(c);
   })();
   let orbs = [], orbOpacity = 0, orbTarget = 0;
+  let markers = []; // galaxy race: where each player's star is, for the name tags
 
   const state = { targetX: 0, targetY: 0, spin: 'y', mouseX: 0, mouseY: 0 };
 
@@ -243,6 +252,54 @@ export function createScene(canvas, { onLabels } = {}) {
       }
       return { spin: 'y' };
     },
+    // Galaxy race: every player gets a spiral arm; their star travels along it toward the core.
+    // list: [{ id, color, p }] with p from 0 (outer edge) to 1 (the core).
+    race(list) {
+      const r = mulberry(11);
+      list = list && list.length ? list : [];
+      const n = Math.max(1, list.length), R = innerWidth < 600 ? 2.15 : 3.6, TILT = .62;
+      const track = (k, p) => { const a = k * TAU / n + p * 3.6 + .5, rad = .22 + (1 - p) * (R - .22); return [Math.cos(a) * rad, Math.sin(a) * rad]; };
+      const per = Math.floor(Math.min(N * .045, N * .32 / n));
+      let i = 0;
+      const prev = new Map(markers.map(m => [m.id, m]));
+      markers = list.map((pl, k) => {
+        const [x, y] = track(k, Math.min(1, pl.p));
+        const old = prev.get(pl.id);
+        return { id: pl.id, tx: x, ty: y * Math.cos(TILT), tz: y * Math.sin(TILT), x: old ? old.x : x, y: old ? old.y : y * Math.cos(TILT), z: old ? old.z : y * Math.sin(TILT) };
+      });
+      // the stars, each with a short comet tail behind it (same particle slots every time, so they glide)
+      list.forEach((pl, k) => {
+        const c = new THREE.Color(pl.color), p = Math.min(1, pl.p);
+        for (let j = 0; j < per; j++, i++) {
+          if (j < per * .62) {
+            const phi = Math.acos(2 * r() - 1), th = r() * TAU, rad = .2 * Math.pow(r(), 1.6);
+            put(i, track(k, p)[0] + Math.sin(phi) * Math.cos(th) * rad, track(k, p)[1] + Math.cos(phi) * rad, Math.sin(phi) * Math.sin(th) * rad, c, 1.25 - rad * 2.5);
+          } else {
+            const back = Math.pow(r(), 1.5) * .16, [x, y] = track(k, Math.max(0, p - back));
+            put(i, x + (r() - .5) * .06, y + (r() - .5) * .06, (r() - .5) * .05, c, .9 - back * 4);
+          }
+          tilt(i, TILT);
+        }
+      });
+      const lanes = Math.floor(N * .55), core = Math.floor(N * .1);
+      for (let j = 0; j < lanes; j++, i++) {
+        const k = j % n, t = r(), [x, y] = track(k, t), sp = .1 + .3 * (1 - t);
+        const c = list[k] ? tmp.copy(C.ink).lerp(new THREE.Color(list[k].color), .55) : C.ink;
+        put(i, x + (r() - .5) * sp, y + (r() - .5) * sp, (r() - .5) * .12, c, .3 + .45 * t + (r() < .05 ? .6 : 0));
+        tilt(i, TILT);
+      }
+      for (let j = 0; j < core && i < N; j++, i++) {
+        const phi = Math.acos(2 * r() - 1), th = r() * TAU, rad = .42 * Math.pow(r(), 2);
+        put(i, Math.sin(phi) * Math.cos(th) * rad, Math.cos(phi) * rad * .6, Math.sin(phi) * Math.sin(th) * rad, r() < .5 ? C.ink : C.lime, 1 - rad);
+        tilt(i, TILT);
+      }
+      for (; i < N; i++) {
+        const a = r() * TAU, rad = Math.sqrt(r()) * (R + 1.4);
+        put(i, Math.cos(a) * rad, Math.sin(a) * rad, (r() - .5) * .5, r() < .5 ? C.violet : C.cyan, .06 + r() * .12);
+        tilt(i, TILT);
+      }
+      return { spin: 'none', markers: true };
+    },
     burst() {
       const r = mulberry(10);
       for (let i = 0; i < N; i++) {
@@ -364,21 +421,22 @@ export function createScene(canvas, { onLabels } = {}) {
     return true;
   }
 
-  function setShape(name, data, x = 0) {
+  function setShape(name, data, x = 0, y = 0) {
     picToken++; picTarget = 0; state.picY = null;
     const fn = shapes[name] || shapes.sphere;
     const res = fn(data) || {};
+    if (!res.markers) markers = [];
     state.spin = res.spin || 'y';
     orbTarget = res.orbs ? 1 : 0;
     if (res.orbs && pendingPictures) setOrbPictures(pendingPictures);
-    state.baseX = x;
+    state.baseX = x; state.shapeY = y;
     applyLayout();
     if (reduce) { pos.set(tp); col.set(tc); }
   }
   function applyLayout() {
     const mobile = innerWidth < 900;
     state.targetX = mobile ? 0 : (state.baseX || 0);
-    state.targetY = picTarget ? (mobile ? (state.picY ?? 3.6) : 0) : (mobile && state.baseX ? 1.3 : 0);
+    state.targetY = picTarget ? (mobile ? (state.picY ?? 3.6) : 0) : (mobile && state.baseX ? 1.3 : mobile ? (state.shapeY || 0) : 0);
     mat.uniforms.uFade.value = mobile && state.baseX && !picTarget ? .55 : 1;
   }
 
@@ -392,7 +450,15 @@ export function createScene(canvas, { onLabels } = {}) {
     applyLayout();
   }
   addEventListener('resize', resize); resize();
-  addEventListener('pointermove', e => { state.mouseX = e.clientX / innerWidth - .5; state.mouseY = e.clientY / innerHeight - .5; });
+  const ndc = new THREE.Vector2(), ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  const hit = new THREE.Vector3(), prevHit = new THREE.Vector3(), vel = new THREE.Vector2();
+  let lastMove = -1e9, hadHit = false;
+  addEventListener('pointermove', e => {
+    state.mouseX = e.clientX / innerWidth - .5; state.mouseY = e.clientY / innerHeight - .5;
+    ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    lastMove = performance.now();
+  });
+  document.addEventListener('pointerleave', () => { lastMove = -1e9; });
 
   const clock = new THREE.Clock();
   const v3 = new THREE.Vector3();
@@ -417,6 +483,22 @@ export function createScene(canvas, { onLabels } = {}) {
     camera.position.y += (.4 - state.mouseY * .6 - camera.position.y) * .04;
     camera.lookAt(0, 0, 0);
 
+    // where the cursor touches the picture plane, in the particles' own coordinates
+    const uni = mat.uniforms;
+    const active = performance.now() - lastMove < 1400 && uni.uPic.value > .3;
+    if (active) {
+      ray.setFromCamera(ndc, camera);
+      spinner.updateMatrixWorld();
+      if (ray.ray.intersectPlane(plane, hit)) {
+        spinner.worldToLocal(hit);
+        if (hadHit) vel.set((hit.x - prevHit.x) / Math.max(dt, .008), (hit.y - prevHit.y) / Math.max(dt, .008)).clampLength(0, 3);
+        prevHit.copy(hit); hadHit = true;
+        uni.uMouse.value.lerp(hit, .35);
+      }
+    } else hadHit = false;
+    uni.uMouseVel.value.lerp(active ? vel : vel.set(0, 0), .12);
+    uni.uHover.value += ((active ? 1 : 0) - uni.uHover.value) * (1 - Math.exp(-dt * 5));
+
     orbOpacity += (orbTarget - orbOpacity) * k;
     const labels = [];
     for (const o of orbs) {
@@ -425,6 +507,14 @@ export function createScene(canvas, { onLabels } = {}) {
       labels.push({ name: o.name, rank: o.rank, x: (v3.x + 1) / 2 * innerWidth, y: (1 - v3.y) / 2 * innerHeight - 18, visible: orbOpacity > .5 && v3.z < 1 });
     }
     onLabels?.(labels);
+    if (onMarkers) {
+      spinner.updateMatrixWorld();
+      onMarkers(markers.map(m => {
+        m.x += (m.tx - m.x) * k; m.y += (m.ty - m.y) * k; m.z += (m.tz - m.z) * k;
+        v3.set(m.x, m.y, m.z); spinner.localToWorld(v3); v3.project(camera);
+        return { id: m.id, x: (v3.x + 1) / 2 * innerWidth, y: (1 - v3.y) / 2 * innerHeight };
+      }));
+    }
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }

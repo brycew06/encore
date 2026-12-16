@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fingerprint every JS module so browsers never mix old and new files after an update.
 
-Rewrites the import map in index.html and game.html: each module URL gets ?v=<content hash>,
+Rewrites the import map in index.html (Game Night) and recap.html (stats recap): each module URL gets ?v=<content hash>,
 so a changed file always loads fresh while unchanged files stay cached.
 Run before committing:  python3 scripts/stamp.py
 """
@@ -17,7 +17,7 @@ for p in sorted((ROOT / "js").rglob("*.js")):
     imports[rel] = f"{rel}?v={v(p)}"
 tag = '<script type="importmap">' + json.dumps({"imports": imports}, separators=(",", ":")) + "</script>"
 
-for page, entry in (("index.html", "js/main.js"), ("game.html", "js/game/game.js")):
+for page, entry in (("recap.html", "js/main.js"), ("index.html", "js/game/game.js")):
     f = ROOT / page
     s = f.read_text()
     s = re.sub(r'<script type="importmap">.*?</script>', lambda m: tag, s, count=1, flags=re.S)

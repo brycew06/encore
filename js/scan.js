@@ -49,6 +49,10 @@ html .scan-back.scan-back,html .scan-back.scan-back *{cursor:auto!important}html
 .scan .songs input{padding:6px 8px;font-size:13px}
 .scan .s.add{display:grid;grid-template-columns:56px 1fr 1fr auto;gap:6px;margin-top:8px}.scan .s.add input{padding:6px 8px;font-size:13px}.scan .s.add .btn{padding:6px 12px}
 .scan .songs button{background:none;border:none;color:rgba(242,239,232,.4);font-size:14px}
+.scan .drop-zone{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:120px;border:1.5px dashed rgba(198,255,61,.45);background:rgba(198,255,61,.04);text-align:center;padding:18px;transition:.2s}
+.scan .drop-zone b{font-size:17px;font-weight:700}.scan .drop-zone small{font-size:12px;color:rgba(242,239,232,.55)}
+.scan .drop-zone:hover,.scan-back.drag .drop-zone{border-color:#c6ff3d;background:rgba(198,255,61,.1)}
+.scan-back.drag .scan{outline:2px solid #c6ff3d;outline-offset:6px}
 .scan .bar{height:3px;background:rgba(255,255,255,.08);margin:18px 0 8px}.scan .bar i{display:block;height:100%;background:#c6ff3d;width:0;transition:width .4s}
 .scan .err{color:#ff5a5f;font-size:13px;min-height:18px;margin-top:10px}
 .scan .warn{border-left:2px solid #ffb84d;padding:8px 12px;background:rgba(255,184,77,.06);font-size:13px;color:#ffcf85;margin:12px 0}
@@ -64,7 +68,7 @@ function ensureCss() {
  * Opens the scanner. onSave(card) receives a validated-shape card:
  * { v:1, kind:'wrapped', name, year, totalMin, genre, topArtists:[{name}], topTracks:[{name, artist}] }
  */
-export function openScan({ name = 'You', year = new Date().getFullYear(), onSave }) {
+export function openScan({ name = 'You', year = new Date().getFullYear(), onSave, files = null }) {
   ensureCss();
   const back = document.createElement('div');
   back.className = 'scan-back';
@@ -74,6 +78,14 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
   const close = () => back.remove();
   back.querySelector('.x').onclick = close;
   back.addEventListener('click', e => { if (e.target === back) close(); });
+  // drop screenshots anywhere on the scan window, or paste them (Cmd/Ctrl+V)
+  let reading = false;
+  const take = list => { const imgs = [...(list || [])].filter(f => f.type.startsWith('image/')); if (imgs.length && !reading) run(imgs); };
+  back.addEventListener('dragover', e => { e.preventDefault(); back.classList.add('drag'); });
+  back.addEventListener('dragleave', e => { if (e.target === back) back.classList.remove('drag'); });
+  back.addEventListener('drop', e => { e.preventDefault(); back.classList.remove('drag'); take(e.dataTransfer.files); });
+  const onPaste = e => { if (back.isConnected) take(e.clipboardData?.files); else removeEventListener('paste', onPaste); };
+  addEventListener('paste', onPaste);
 
   // ---- step 1: instructions + upload ----
   function intro(err = '') {
@@ -90,7 +102,8 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
           <b>Add them all at once</b><small>Pick every screenshot together. You'll get to check and fix what was read before anything is saved.</small></div>
       </div>
       <div class="row">
-        <label class="btn solid" style="cursor:pointer">Choose screenshots<input type="file" accept="image/*" multiple hidden></label>
+        <label class="drop-zone"><b>Drop your screenshots here</b><small>or click to choose them · you can also paste with ${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}+V</small><input type="file" accept="image/*" multiple hidden></label>
+      </div><div class="row" style="margin-top:12px">
         <button class="btn" data-manual>Type my top 5 instead</button>
       </div>
       <p class="err">${esc(err)}</p>`;
@@ -100,6 +113,7 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
 
   // ---- step 2: read ----
   async function run(files) {
+    reading = true;
     body.innerHTML = `<div class="k">Reading</div><h2>Reading your screenshots…</h2><p class="st">Loading the text reader (first time takes a few seconds)…</p><div class="bar"><i></i></div>`;
     const st = body.querySelector('.st'), bar = body.querySelector('.bar i');
     try {
@@ -107,10 +121,12 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
         if (i < n) st.textContent = `Reading screenshot ${i + 1} of ${n}…`;
         bar.style.width = `${Math.round((i / n) * 70)}%`;
       });
+      reading = false;
       if (!res.foundCard && !res.songs.length) return intro("Couldn't find Wrapped text in those images. Try the summary card screenshot, or type your top 5 instead.");
       st.textContent = 'Checking artist names…'; bar.style.width = '75%';
       await review(res, false, p => { bar.style.width = `${75 + Math.round(p * 25)}%`; });
     } catch (e) {
+      reading = false;
       intro(e.message || 'Something went wrong reading those screenshots.');
     }
   }
@@ -234,6 +250,35 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
     paint();
   }
 
-  intro();
+  if (files && [...files].some(f => f.type.startsWith('image/'))) run([...files].filter(f => f.type.startsWith('image/')));
+  else intro();
   return { close };
+}
+
+/**
+ * Let people drop screenshots anywhere on a page: shows a full-screen "Drop to scan" hint,
+ * then opens the scanner with those images. getOpts() returns openScan's options (name, onSave).
+ */
+export function enableDropToScan(getOpts) {
+  let hint = null, depth = 0;
+  const isFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  const show = on => {
+    if (on && !hint) {
+      hint = document.createElement('div');
+      hint.style.cssText = 'position:fixed;inset:0;z-index:290;display:grid;place-items:center;background:rgba(6,5,10,.78);backdrop-filter:blur(6px);pointer-events:none;font:700 clamp(22px,4vw,40px) Inter,system-ui,sans-serif;color:#c6ff3d;letter-spacing:-.02em;border:2px dashed rgba(198,255,61,.6);';
+      hint.textContent = 'Drop your Wrapped screenshots to scan them';
+      document.body.appendChild(hint);
+    } else if (!on && hint) { hint.remove(); hint = null; }
+  };
+  addEventListener('dragenter', e => { if (!isFiles(e) || document.querySelector('.scan-back')) return; depth++; show(true); });
+  addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; show(false); } });
+  addEventListener('dragover', e => { if (isFiles(e) && !document.querySelector('.scan-back')) e.preventDefault(); });
+  addEventListener('drop', e => {
+    depth = 0; show(false);
+    if (document.querySelector('.scan-back') || e.defaultPrevented) return;
+    const imgs = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/'));
+    if (!imgs.length) return;
+    e.preventDefault();
+    openScan({ ...getOpts(), files: imgs });
+  });
 }

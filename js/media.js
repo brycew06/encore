@@ -50,7 +50,7 @@ const ART_COLORS = ['#c6ff3d', '#ff5a5f', '#3de0ff', '#ffb84d', '#8f7bff', '#ff7
 const artCache = new Map();
 export function generatedArt(label) {
   if (artCache.has(label)) return artCache.get(label);
-  const h = hash(label), c = document.createElement('canvas');
+  const h = hash(label) >>> 0, c = document.createElement("canvas");
   c.width = c.height = 256;
   const g = c.getContext('2d');
   const a = ART_COLORS[h % ART_COLORS.length], b = ART_COLORS[(h >>> 3) % ART_COLORS.length];
@@ -198,4 +198,10 @@ export async function checkArtist(raw) {
     cache[k] = out; persist();
   } catch { /* offline: leave unflagged? flag so the user looks */ }
   return out;
+}
+
+/** Bigger version of an artist photo / album cover, for the particle pictures. */
+export function hiRes(url) {
+  if (!url || url.startsWith('data:')) return url;
+  return url.replace(/\/\d+x\d+-(0{6})/, '/500x500-$1').replace(/\/\d+x\d+bb\./, '/600x600bb.');
 }
