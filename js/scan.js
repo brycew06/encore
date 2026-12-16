@@ -7,6 +7,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const splitArtists = s => String(s || '').split(/\s*,\s*/).map(x => x.trim()).filter(Boolean);
 
 const STYLE = `
+body:has(.scan-back) #cursor{display:none!important}
+.scan-back,.scan-back *{cursor:auto!important}.scan-back button,.scan-back label,.scan-back summary{cursor:pointer!important}.scan-back input{cursor:text!important}
 .scan-back{position:fixed;inset:0;z-index:300;background:rgba(6,5,10,.82);backdrop-filter:blur(10px);display:grid;place-items:start center;overflow:auto;padding:5vh 14px}
 .scan{width:min(760px,100%);background:#100e17;border:1px solid rgba(255,255,255,.1);padding:28px;position:relative;color:#f2efe8;font-family:Inter,system-ui,sans-serif}
 .scan h2{font-size:clamp(26px,4vw,38px);font-weight:800;letter-spacing:-.03em;margin:4px 0 8px}
@@ -32,19 +34,20 @@ const STYLE = `
 .scan .t5{display:grid;gap:8px}
 .scan .t5 .a{display:grid;grid-template-columns:22px 38px 1fr;gap:10px;align-items:center}
 .scan .t5 .a span{font-family:'JetBrains Mono',monospace;font-size:11px;color:#c6ff3d}
-.scan .av{width:38px;height:38px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.06)}
+.scan .sc-av{width:38px;height:38px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.06)}
 .scan .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.scan .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.scan .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border:1px solid rgba(255,255,255,.12);border-radius:99px;font-size:12px;background:rgba(255,255,255,.03);color:#f2efe8}
-.scan .chip img,.scan .chip .dot{width:22px;height:22px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.1)}
-.scan .chip.flag{border-color:#ff5a5f;color:#ff8a7a}
-.scan .chip input{width:150px;padding:3px 6px;font-size:12px}
+.scan .sc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.scan .sc-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border:1px solid rgba(255,255,255,.12);border-radius:99px;font-size:12px;background:rgba(255,255,255,.03);color:#f2efe8}
+.scan .sc-chip img,.scan .sc-chip .dot{width:22px;height:22px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.1)}
+.scan .sc-chip.flag{border-color:#ff5a5f;color:#ff8a7a}
+.scan .sc-chip input{width:150px;padding:3px 6px;font-size:12px}
 .scan details{margin-top:14px;border-top:1px solid rgba(255,255,255,.08);padding-top:12px}
 .scan summary{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:rgba(242,239,232,.6)}
 .scan .songs{display:grid;gap:4px;margin-top:10px;max-height:340px;overflow:auto}
 .scan .songs .s{display:grid;grid-template-columns:30px 1fr 1fr 26px;gap:6px;align-items:center}
 .scan .songs .s span{font-family:'JetBrains Mono',monospace;font-size:10px;color:rgba(242,239,232,.45)}
 .scan .songs input{padding:6px 8px;font-size:13px}
+.scan .s.add{display:grid;grid-template-columns:56px 1fr 1fr auto;gap:6px;margin-top:8px}.scan .s.add input{padding:6px 8px;font-size:13px}.scan .s.add .btn{padding:6px 12px}
 .scan .songs button{background:none;border:none;color:rgba(242,239,232,.4);font-size:14px}
 .scan .bar{height:3px;background:rgba(255,255,255,.08);margin:18px 0 8px}.scan .bar i{display:block;height:100%;background:#c6ff3d;width:0;transition:width .4s}
 .scan .err{color:#ff5a5f;font-size:13px;min-height:18px;margin-top:10px}
@@ -82,7 +85,7 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
         <div class="step"><span class="n">01 · NEEDED</span><div class="ph"><div class="sq"></div><i class="c" style="width:40%"></i><i class="c"></i><i class="c" style="width:80%"></i><i class="c"></i><i class="c" style="width:60%"></i></div>
           <b>Your summary card</b><small>Open Wrapped in the Spotify app, swipe to the last card ("Your Year in Music": top artists, top songs, minutes) and screenshot it.</small></div>
         <div class="step"><span class="n">02 · BETTER GAMES</span><div class="ph"><i class="l" style="width:70%"></i><i style="width:45%"></i><i class="l" style="width:60%"></i><i style="width:50%"></i><i class="l" style="width:75%"></i><i style="width:40%"></i><i class="l" style="width:55%"></i><i style="width:48%"></i></div>
-          <b>Your Top Songs playlist</b><small>Open "Your Top Songs ${esc(year)}" and screenshot the song list, scrolling as you go. Phone or computer both work.</small></div>
+          <b>Your Top Songs playlist</b><small>Open "Your Top Songs ${esc(year)}" and screenshot the song list, scrolling as you go. Overlap each one by a row or two so no song gets cut in half (repeats are removed). Phone or computer both work.</small></div>
         <div class="step"><span class="n">03</span><div class="ph up">↑</div>
           <b>Add them all at once</b><small>Pick every screenshot together. You'll get to check and fix what was read before anything is saved.</small></div>
       </div>
@@ -144,6 +147,7 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
     };
     const picOf = n => { for (const c of checked.values()) if (c?.ok && c.name === n) return c.picture; return null; };
 
+    let openSongs = false;
     function paint(err = '') {
       const fl = flagged();
       body.innerHTML = `
@@ -152,16 +156,18 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
         <p>${manual ? 'Type your top 5 artists from Wrapped. Add your Top Songs screenshots any time later for better games.' : 'Fix anything that looks off. Names in red didn’t match a real artist.'}</p>
         ${!manual && !res.foundCard ? `<div class="warn">No summary card found, so type your top 5 artists below.</div>` : ''}
         <label class="f">Top 5 artists</label>
-        <div class="t5">${top5.map((a, i) => `<div class="a"><span>0${i + 1}</span>${a.picture ? `<img class="av" src="${esc(a.picture)}" alt="">` : '<span class="av"></span>'}<input type="text" data-t5="${i}" value="${esc(a.name)}" placeholder="Artist" class="${a.ok ? '' : 'flag'}"></div>`).join('')}</div>
+        <div class="t5">${top5.map((a, i) => `<div class="a"><span>0${i + 1}</span>${a.picture ? `<img class="sc-av" src="${esc(a.picture)}" alt="">` : '<span class="sc-av"></span>'}<input type="text" data-t5="${i}" value="${esc(a.name)}" placeholder="Artist" class="${a.ok ? '' : 'flag'}"></div>`).join('')}</div>
         <div class="g2">
           <div><label class="f">Minutes listened</label><input type="number" data-min value="${res.minutes ?? ''}" placeholder="e.g. 42000"></div>
           <div><label class="f">Top genre</label><input type="text" data-genre value="${esc(res.genre || '')}" placeholder="optional"></div>
         </div>
-        ${songs.length ? `
-        <label class="f">Top songs · ${songs.length} read${fl.length ? ` · <span style="color:#ff8a7a">${fl.length} to check</span>` : ''}</label>
-        ${fl.length ? `<p style="margin:0 0 4px;font-size:12px">Tap a red name to fix it (or clear it to drop those songs' artist).</p><div class="chips">${fl.map(raw => `<button class="chip flag" data-fix="${esc(raw)}"><span class="dot"></span>${esc(raw)}</button>`).join('')}</div>` : ''}
-        <div class="chips" style="margin-top:10px">${uniqueSongArtists().slice(0, 40).map(([n, c]) => `<span class="chip">${picOf(n) ? `<img src="${esc(picOf(n))}" alt="">` : '<span class="dot"></span>'}${esc(n)} <small style="opacity:.5">${c}</small></span>`).join('')}</div>
-        <details><summary>See all ${songs.length} songs</summary><div class="songs">${songs.map((s, i) => `<div class="s"><span>${i + 1}</span><input type="text" data-sn="${i}" value="${esc(s.name)}"><input type="text" data-sa="${i}" value="${esc(songArtist(s))}"><button data-del="${i}" aria-label="Remove">✕</button></div>`).join('')}</div></details>` : ''}
+        ${true ? `
+        <label class="f">Top songs · ${songs.length}${manual ? '' : ' read'}${fl.length ? ` · <span style="color:#ff8a7a">${fl.length} to check</span>` : ''}</label>
+        ${fl.length ? `<p style="margin:0 0 4px;font-size:12px">Tap a red name to fix it (or clear it to drop those songs' artist).</p><div class="sc-chips">${fl.map(raw => `<button class="sc-chip flag" data-fix="${esc(raw)}"><span class="dot"></span>${esc(raw)}</button>`).join('')}</div>` : ''}
+        ${songs.length ? '' : '<p style="margin:0;font-size:12px">Optional: add songs from your Top Songs playlist for better games.</p>'}
+        <div class="sc-chips" style="margin-top:10px">${uniqueSongArtists().slice(0, 40).map(([n, c]) => `<span class="sc-chip">${picOf(n) ? `<img src="${esc(picOf(n))}" alt="">` : '<span class="dot"></span>'}${esc(n)} <small style="opacity:.5">${c}</small></span>`).join('')}</div>
+        <details${openSongs || !songs.length ? ' open' : ''}><summary>${songs.length ? `See all ${songs.length} songs · add one` : 'Add a song'}</summary><div class="songs">${songs.map((s, i) => `<div class="s"><span>${i + 1}</span><input type="text" data-sn="${i}" value="${esc(s.name)}"><input type="text" data-sa="${i}" value="${esc(songArtist(s))}"><button data-del="${i}" aria-label="Remove">✕</button></div>`).join('')}</div>
+          <div class="s add"><input type="number" data-ap min="1" max="${songs.length + 1}" placeholder="#${songs.length + 1}" aria-label="Position"><input type="text" data-an placeholder="Song" aria-label="Song"><input type="text" data-aa placeholder="Artist" aria-label="Artist"><button class="btn" data-add>Add</button></div></details>` : ''}
         <div class="row" style="margin-top:22px"><button class="btn solid" data-save>Save my Wrapped</button><button class="btn" data-again>Start over</button></div>
         <p class="err">${esc(err)}</p>`;
 
@@ -173,7 +179,7 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
       });
       body.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => {
         const raw = b.dataset.fix;
-        b.outerHTML = `<span class="chip flag"><input type="text" value="${esc(raw)}" data-fixin="${esc(raw)}"><button class="btn" style="padding:4px 8px" data-ok>OK</button></span>`;
+        b.outerHTML = `<span class="sc-chip flag"><input type="text" value="${esc(raw)}" data-fixin="${esc(raw)}"><button class="btn" style="padding:4px 8px" data-ok>OK</button></span>`;
         const inp = body.querySelector('[data-fixin]');
         inp.focus(); inp.select();
         const apply = async () => {
@@ -187,7 +193,22 @@ export function openScan({ name = 'You', year = new Date().getFullYear(), onSave
       });
       body.querySelectorAll('[data-sn]').forEach(inp => inp.onchange = () => { songs[+inp.dataset.sn].name = inp.value.trim(); });
       body.querySelectorAll('[data-sa]').forEach(inp => inp.onchange = () => { const s = songs[+inp.dataset.sa]; s.rawArtists = splitArtists(inp.value); s.rawArtists.forEach(r => fixes.has(r) || checked.has(r) || checked.set(r, { name: r, ok: true })); });
-      body.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { songs.splice(+b.dataset.del, 1); keepFields(); paint(); body.querySelector('details').open = true; });
+      body.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { songs.splice(+b.dataset.del, 1); openSongs = true; keepFields(); paint(); });
+      const addBtn = body.querySelector('[data-add]');
+      if (addBtn) {
+        const add = async () => {
+          const nm = body.querySelector('[data-an]').value.trim(), ar = body.querySelector('[data-aa]').value.trim();
+          const pos = Math.round(+body.querySelector('[data-ap]').value) || songs.length + 1;
+          if (!nm || !ar) return body.querySelector(nm ? '[data-aa]' : '[data-an]').focus();
+          addBtn.disabled = true;
+          const pieces = await Promise.all(splitArtists(ar).map(async a => { const c = await checkArtist(a); const n = c?.ok ? c.name : a; checked.set(n, { name: n, picture: c?.picture || null, ok: true }); return n; }));
+          songs.splice(Math.max(0, Math.min(songs.length, pos - 1)), 0, { name: nm, rawArtists: pieces });
+          openSongs = true; keepFields(); paint();
+          const box = body.querySelector('.songs'); box.scrollTop = Math.max(0, (pos - 3) * 38);
+        };
+        addBtn.onclick = add;
+        body.querySelectorAll('.s.add input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') add(); });
+      }
       body.querySelector('[data-again]').onclick = () => intro();
       body.querySelector('[data-save]').onclick = save;
     }
