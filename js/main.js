@@ -73,6 +73,37 @@ function activate(p) {
   document.querySelectorAll('#dots button').forEach((b, i) => b.classList.toggle('active', i === idx));
   p.querySelectorAll('.scramble').forEach(scramble);
   if (p.id === 'p-minutes') runCounter();
+  if (PIC_PANELS[p.id]) showPic(p.id, 0);
+}
+
+// Particles rebuild the photo / cover of whichever artist or track is picked (the #1 to start)
+const PIC_PANELS = { 'p-artists': { list: 'a-list', round: true }, 'p-tracks': { list: 'k-list', round: false } };
+let picWant = null;
+function showPic(panelId, index) {
+  const cfg = PIC_PANELS[panelId], p = $(panelId);
+  const rows = [...$(cfg.list).querySelectorAll('li.media')];
+  const li = rows[index]; if (!li) return;
+  rows.forEach(r => r.classList.toggle('pic-on', r === li));
+  const img = li.querySelector('img');
+  const want = picWant = { panelId, index };
+  const go = () => {
+    if (picWant !== want || activePanel !== p || !img.src || !img.classList.contains('in')) return;
+    scene.setPicture(img.src, { round: cfg.round, x: +p.dataset.x || 0 });
+  };
+  if (img.classList.contains('in')) go();
+  else img.addEventListener('load', () => requestAnimationFrame(go), { once: true });
+}
+let picHoverT;
+for (const [panelId, cfg] of Object.entries(PIC_PANELS)) {
+  const list = $(cfg.list);
+  const pick = e => {
+    const li = e.target.closest('li.media'); if (!li) return;
+    const i = [...list.querySelectorAll('li.media')].indexOf(li);
+    clearTimeout(picHoverT);
+    picHoverT = setTimeout(() => { if (activePanel?.id === panelId && !(picWant?.panelId === panelId && picWant.index === i)) showPic(panelId, i); }, e.type === 'click' ? 0 : 140);
+  };
+  list.addEventListener('pointerover', pick);
+  list.addEventListener('click', pick);
 }
 
 const io = new IntersectionObserver(entries => {
@@ -93,6 +124,81 @@ document.addEventListener('click', e => {
   e.preventDefault();
   $(b.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 });
+// ---------- one scroll = one section ----------
+// A wheel gesture (or arrow / Page key) moves exactly one section, then holds for a moment so a long
+// trackpad swipe or an extra flick can't skip ahead. Sections taller than the screen scroll normally
+// until their edge. Touch screens keep normal swiping.
+const snap = { busy: false, until: 0, lastWheel: 0, acc: 0, needQuiet: false };
+const docTop = el => el.getBoundingClientRect().top + scrollY;
+function currentPanel() {
+  const mid = innerHeight / 2;
+  return panels.find(p => { const r = p.getBoundingClientRect(); return r.top <= mid && r.bottom > mid; }) || activePanel;
+}
+function scrollable(el, dir) {
+  for (; el && el !== document.body; el = el.parentElement) {
+    const st = getComputedStyle(el);
+    if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+      if (dir > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
+    }
+  }
+  return false;
+}
+function animateTo(y) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const from = scrollY, dist = y - from, dur = reduce ? 0 : 850, t0 = performance.now();
+  snap.busy = true;
+  return new Promise(res => {
+    const step = now => {
+      const t = dur ? Math.min(1, (now - t0) / dur) : 1;
+      const e = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      scrollTo({ top: from + dist * e, behavior: 'instant' });
+      if (t < 1) requestAnimationFrame(step); else { snap.busy = false; res(); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+function stepSection(dir) {
+  const cur = currentPanel(); if (!cur) return false;
+  const r = cur.getBoundingClientRect();
+  // tall section: let it scroll normally until its edge is on screen
+  if (dir > 0 && r.bottom > innerHeight + 4) return false;
+  if (dir < 0 && r.top < -4) return false;
+  const next = panels[panels.indexOf(cur) + dir];
+  if (!next) return true;
+  const target = dir > 0 ? docTop(next) : Math.max(docTop(next), docTop(next) + next.offsetHeight - innerHeight);
+  snap.until = Infinity; snap.needQuiet = true;
+  animateTo(target).then(() => { snap.until = performance.now() + 650; });
+  return true;
+}
+addEventListener('wheel', e => {
+  if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;           // pinch-zoom, sideways
+  if (e.target.closest?.('.scan-back') || scrollable(e.target, Math.sign(e.deltaY))) return;
+  const now = performance.now(), gap = now - snap.lastWheel;
+  snap.lastWheel = now;
+  const dir = Math.sign(e.deltaY); if (!dir) return;
+  const cur = currentPanel();
+  const r = cur?.getBoundingClientRect();
+  const insideTall = r && (dir > 0 ? r.bottom > innerHeight + 4 : r.top < -4);
+  if (insideTall && !snap.busy && now > snap.until) { snap.acc = 0; return; } // native scroll inside a tall section
+  e.preventDefault();
+  // hold: during the move, the pause after it, and until the current flick/trackpad momentum stops
+  if (snap.busy || now < snap.until) { snap.acc = 0; return; }
+  // after a move, the wheel has to go quiet briefly first: trackpad momentum keeps firing for a second or two
+  if (snap.needQuiet) { if (gap < 160) return; snap.needQuiet = false; }
+  snap.acc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  if (Math.abs(snap.acc) < 25) return;
+  snap.acc = 0;
+  stepSection(dir);
+}, { passive: false });
+addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable], .scan-back')) return;
+  const dir = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1, ' ': e.shiftKey ? -1 : 1 }[e.key];
+  if (!dir) return;
+  if (snap.busy || performance.now() < snap.until) { e.preventDefault(); return; }
+  if (stepSection(dir)) e.preventDefault();
+});
+
 addEventListener('scroll', () => {
   const max = document.documentElement.scrollHeight - innerHeight;
   $('progress').style.width = (max > 0 ? scrollY / max * 100 : 0) + '%';
@@ -558,7 +664,7 @@ addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse' || !fine.matches) { root.classList.remove('cc'); return; }
   cur.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   root.classList.add('cc');
-  cur.classList.toggle('link', !!(e.target instanceof Element && e.target.closest('button, a, label, .opt, summary')));
+  cur.classList.toggle('link', !!(e.target instanceof Element && e.target.closest('button, a, label, .opt, summary, li.media')));
 });
 document.addEventListener('mouseleave', () => root.classList.remove('cc'));
 addEventListener('blur', () => root.classList.remove('cc'));

@@ -50,27 +50,37 @@ export function createScene(canvas, { onLabels } = {}) {
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPixel: { value: renderer.getPixelRatio() }, uFade: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uPixel: { value: renderer.getPixelRatio() }, uFade: { value: 1 }, uPic: { value: 0 }, uNormal: { value: 0 }, uCell: { value: .04 }, uViewH: { value: 900 } },
     vertexShader: `
-      uniform float uTime; uniform float uPixel;
+      uniform float uTime; uniform float uPixel; uniform float uPic; uniform float uCell; uniform float uViewH;
       attribute vec3 aColor; attribute float aSize; attribute float aSeed;
       varying vec3 vColor; varying float vA;
       void main() {
         vec3 p = position;
-        p += 0.035 * vec3(sin(uTime * .9 + aSeed * 40.), cos(uTime * .7 + aSeed * 23.), sin(uTime * .8 + aSeed * 11.));
+        p += 0.035 * (1. - uPic * .9) * vec3(sin(uTime * .9 + aSeed * 40.), cos(uTime * .7 + aSeed * 23.), sin(uTime * .8 + aSeed * 11.));
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = aSize * uPixel * (22. / -mv.z);
+        // picture mode: every dot is exactly one grid cell wide (plus a little overlap) so the image reads cleanly
+        float cellPx = uCell * projectionMatrix[1][1] * uViewH * .5 / -mv.z * 1.3;
+        gl_PointSize = mix(aSize * uPixel * (22. / -mv.z), cellPx, uPic);
         vColor = aColor;
-        vA = smoothstep(26., 5., -mv.z) * (0.75 + 0.25 * sin(uTime * 2. + aSeed * 60.));
+        float glow = smoothstep(26., 5., -mv.z) * (0.75 + 0.25 * sin(uTime * 2. + aSeed * 60.));
+        vA = mix(glow, 1., uPic);
       }`,
     fragmentShader: `
-      uniform float uFade; varying vec3 vColor; varying float vA;
+      uniform float uFade; uniform float uPic; uniform float uNormal; varying vec3 vColor; varying float vA;
       void main() {
         float d = length(gl_PointCoord - .5);
         float a = smoothstep(.5, 0., d);
         a = a * a * 1.6 + smoothstep(.12, 0., d) * .8;
-        gl_FragColor = vec4(vColor * a * vA * uFade, 1.);
+        if (uNormal > .5) {
+          // solid dots with true colors (picture mode)
+          float al = mix(min(a, 1.), smoothstep(.5, .36, d), uPic);
+          if (al < .01) discard;
+          gl_FragColor = vec4(vColor * vA * uFade, al);
+        } else {
+          gl_FragColor = vec4(vColor * a * vA * uFade, 1.);
+        }
       }`,
   });
   const points = new THREE.Points(geo, mat);
@@ -290,7 +300,72 @@ export function createScene(canvas, { onLabels } = {}) {
     });
   }
 
+  // ---------- picture mode: particles rebuild an image in its real colors ----------
+  let picTarget = 0, picToken = 0;
+  function loadImage(src) {
+    if (src instanceof HTMLCanvasElement) return Promise.resolve(src);
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => res(img); img.onerror = () => rej(new Error('image'));
+      img.src = src;
+    });
+  }
+  /**
+   * Morph the particles into a picture. src: image URL or canvas. round: crop to a circle (artists, people).
+   * Resolves false if the image can't be read (then the current shape stays).
+   */
+  async function setPicture(src, { round = false, x = 0, y, size } = {}) {
+    const token = ++picToken;
+    let img;
+    try { img = await loadImage(src); } catch { return false; }
+    if (token !== picToken) return false;
+    const fill = round ? Math.PI / 4 : 1;
+    const G = Math.floor(Math.sqrt(N * .92 / fill));
+    const c = document.createElement('canvas'); c.width = c.height = G;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, side = Math.min(w, h);
+    g.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, G, G);
+    let px;
+    try { px = g.getImageData(0, 0, G, G).data; } catch { return false; } // image without CORS
+    const mobile = innerWidth < 900;
+    const W = size ?? (mobile ? 1.9 : 3.9), cell = W / G;
+    const cells = [];
+    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+      if (round) { const dx = gx + .5 - G / 2, dy = gy + .5 - G / 2; if (dx * dx + dy * dy > (G / 2) * (G / 2)) continue; }
+      cells.push(gy * G + gx);
+    }
+    // shuffle which particle goes where, so the picture assembles from everywhere at once
+    const r = mulberry(token * 97 + 13);
+    for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    let ar = 0, ag = 0, ab = 0;
+    for (let i = 0; i < N; i++) {
+      if (i < cells.length) {
+        const k = cells[i], gx = k % G, gy = Math.floor(k / G);
+        const R = px[k * 4] / 255, Gr = px[k * 4 + 1] / 255, B = px[k * 4 + 2] / 255;
+        ar += R; ag += Gr; ab += B;
+        tp[i * 3] = (gx + .5) * cell - W / 2; tp[i * 3 + 1] = W / 2 - (gy + .5) * cell; tp[i * 3 + 2] = (r() - .5) * .02;
+        tc[i * 3] = R; tc[i * 3 + 1] = Gr; tc[i * 3 + 2] = B;
+      } else {
+        // spare particles drift in a faint halo in the picture's average color
+        const n = Math.max(1, cells.length), a = r() * TAU, rad = W * (.62 + r() * .35);
+        tp[i * 3] = Math.cos(a) * rad; tp[i * 3 + 1] = Math.sin(a) * rad; tp[i * 3 + 2] = (r() - .5) * .6;
+        tc[i * 3] = ar / n * .25; tc[i * 3 + 1] = ag / n * .25; tc[i * 3 + 2] = ab / n * .25;
+      }
+    }
+    mat.uniforms.uCell.value = cell;
+    picTarget = 1;
+    mat.blending = THREE.NormalBlending; mat.uniforms.uNormal.value = 1;
+    state.spin = 'none';
+    orbTarget = 0;
+    state.baseX = x; state.picY = y;
+    applyLayout();
+    if (reduce) { pos.set(tp); col.set(tc); }
+    return true;
+  }
+
   function setShape(name, data, x = 0) {
+    picToken++; picTarget = 0; state.picY = null;
     const fn = shapes[name] || shapes.sphere;
     const res = fn(data) || {};
     state.spin = res.spin || 'y';
@@ -303,13 +378,14 @@ export function createScene(canvas, { onLabels } = {}) {
   function applyLayout() {
     const mobile = innerWidth < 900;
     state.targetX = mobile ? 0 : (state.baseX || 0);
-    state.targetY = mobile && state.baseX ? 1.3 : 0;
-    mat.uniforms.uFade.value = mobile && state.baseX ? .55 : 1;
+    state.targetY = picTarget ? (mobile ? (state.picY ?? 3.6) : 0) : (mobile && state.baseX ? 1.3 : 0);
+    mat.uniforms.uFade.value = mobile && state.baseX && !picTarget ? .55 : 1;
   }
 
   function resize() {
     const w = innerWidth, h = innerHeight;
     renderer.setSize(w, h, false);
+    mat.uniforms.uViewH.value = h * renderer.getPixelRatio();
     camera.aspect = w / h;
     camera.position.z = w < 600 ? 12.5 : 9.5;
     camera.updateProjectionMatrix();
@@ -324,6 +400,9 @@ export function createScene(canvas, { onLabels } = {}) {
     const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
     mat.uniforms.uTime.value = t;
     const k = reduce ? 1 : 1 - Math.exp(-dt * 2.6);
+    const u = mat.uniforms.uPic;
+    u.value += (picTarget - u.value) * (reduce ? 1 : 1 - Math.exp(-dt * 3));
+    if (!picTarget && u.value < .02 && mat.blending !== THREE.AdditiveBlending) { u.value = 0; mat.blending = THREE.AdditiveBlending; mat.uniforms.uNormal.value = 0; }
     for (let i = 0; i < N * 3; i++) { pos[i] += (tp[i] - pos[i]) * k; col[i] += (tc[i] - col[i]) * k; }
     geo.attributes.position.needsUpdate = true; geo.attributes.aColor.needsUpdate = true;
 
@@ -351,5 +430,5 @@ export function createScene(canvas, { onLabels } = {}) {
   }
   requestAnimationFrame(frame);
 
-  return { setShape, setOrbPictures };
+  return { setShape, setOrbPictures, setPicture };
 }

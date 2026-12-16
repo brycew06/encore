@@ -16,15 +16,54 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 
 const scene = createScene($('webgl'));
 scene.setShape('sphere', null, 0);
-let sceneKey = '';
+let sceneKey = '', lobbySeen = new Set(), lobbyT;
+
+// A player's icon (colored circle with their initial) for the particles to form
+const iconCache = new Map();
+function iconCanvas(name, color) {
+  const key = name + color;
+  if (iconCache.has(key)) return iconCache.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = 200;
+  const g = c.getContext('2d');
+  g.fillStyle = color; g.beginPath(); g.arc(100, 100, 100, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#0b0a10'; g.font = '800 118px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText((String(name || '?').trim()[0] || '?').toUpperCase(), 100, 108);
+  iconCache.set(key, c);
+  return c;
+}
+// What the particles should picture for a reveal: the cover / artist photo, or the mystery person's icon
+function revealPicture(s) {
+  const rv = s.reveal?.reveal || {};
+  if (rv.img) return { src: rv.img, round: !rv.square };
+  const owner = rv.ownerId && s.players.find(p => p.id === rv.ownerId);
+  if (owner) return { src: iconCanvas(owner.name, owner.color), round: true };
+  return null;
+}
+function picture(src, round) {
+  scene.setPicture(src, { round, y: innerWidth < 900 ? .3 : 0, size: innerWidth < 900 ? 3.3 : 3.9 });
+}
 function sceneFor(s) {
-  const k = s.phase === 'lobby' ? 'lobby:' + s.players.map(p => p.id + p.connected).join() : s.phase;
+  const k = s.phase === 'lobby' ? 'lobby:' + s.players.map(p => p.id + p.connected).join() : s.phase + ':' + (s.round?.ri ?? '');
   if (k === sceneKey) return;
   sceneKey = k;
-  if (s.phase === 'lobby') scene.setShape('crew', s.players.filter(p => p.connected).map((p, i) => ({ color: p.color, totalMin: p.min || 1, compat: i === 0 ? null : 55 })), 0);
-  else if (s.phase === 'podium') scene.setShape('burst', null, 0);
-  else if (s.phase === 'reveal') scene.setShape('sphere', null, 0);
-  else scene.setShape('vinyl', null, 0);
+  clearTimeout(lobbyT);
+  if (s.phase === 'lobby') {
+    const crew = () => scene.setShape('crew', s.players.filter(p => p.connected).map((p, i) => ({ color: p.color, totalMin: p.min || 1, compat: i === 0 ? null : 55 })), 0);
+    crew();
+    // whoever just joined: their icon forms for a moment, then back to the crew
+    const fresh = s.players.filter(p => p.connected && !lobbySeen.has(p.id));
+    s.players.forEach(p => lobbySeen.add(p.id));
+    const newest = fresh[fresh.length - 1];
+    if (newest) { picture(iconCanvas(newest.name, newest.color), true); lobbyT = setTimeout(() => { if (view?.phase === 'lobby') crew(); }, 3500); }
+  } else if (s.phase === 'podium') {
+    scene.setShape('burst', null, 0);
+    const win = [...s.players].sort((a, b) => b.gameScore - a.gameScore)[0];
+    if (win) picture(iconCanvas(win.name, win.color), true);
+  } else if (s.phase === 'reveal') {
+    scene.setShape('sphere', null, 0);
+    const pic = revealPicture(s);
+    if (pic) picture(pic.src, pic.round);
+  } else scene.setShape('vinyl', null, 0);
 }
 
 // ---------- identity / cards ----------
@@ -137,8 +176,10 @@ async function endRound() {
   try { res = await scoreRound(S.gameKey, curRound(), S.answers, S.players, g.time); }
   catch (e) { console.error(e); res = { points: {}, rows: [], reveal: { title: 'Round over' } }; }
   for (const [id, pts] of Object.entries(res.points)) { S.gameScores[id] = (S.gameScores[id] || 0) + pts; const p = player(id); if (p) p.score += pts; }
-  S.reveal = res; S.phase = 'reveal'; S.revealEnds = Date.now() + 10000;
-  S.timer = setTimeout(nextRound, 10000);
+  // reveals with a picture get 3 extra seconds: the particles form it before the results slide in
+  const hold = 10000 + (res.reveal?.img || res.reveal?.ownerId ? 3000 : 0);
+  S.reveal = res; S.phase = 'reveal'; S.revealEnds = Date.now() + hold;
+  S.timer = setTimeout(nextRound, hold);
   sync();
 }
 function backToLobby() { clearTimeout(S.timer); S.phase = 'lobby'; S.gameKey = null; S.rounds = []; S.ri = -1; sync(); }
@@ -422,7 +463,7 @@ function renderReveal(s) {
   const list = rv.list ? `<div class="results" style="margin-bottom:16px">${rv.list.map(x => `<div class="res" style="grid-template-columns:1fr"><b>${esc(x)}</b></div>`).join('')}</div>` : '';
   const rows = (res.rows || []).map(x => { const p = byId[x.id] || { name: '?', color: '#888' }; return `<div class="res"><span class="dot" style="background:${p.color}">${initial(p.name)}</span><span><b>${esc(p.name)}</b><small>${esc(x.answer)}${x.note ? ' · ' + esc(x.note) : ''}</small></span><span class="pts${x.points ? '' : ' zero'}">+${x.points}</span></div>`; }).join('')
     || '<p class="sub">Nobody answered in time.</p>';
-  app.innerHTML = `<section class="screen">
+  app.innerHTML = `<section class="screen${revealPicture(s) ? ' pic-intro' : ''}">
     <div class="topbar"><span>${esc(s.game.title)} · Round ${r.ri + 1} / ${s.game.total}</span><span id="rv-next"></span></div>
     <div class="block br">${hero}${tiles}${list}<div class="results">${rows}</div>
     ${role === 'host' ? `<div class="row" style="margin-top:18px"><button class="btn solid" id="rv-go">${r.ri + 1 >= s.game.total ? 'See results →' : 'Next round →'}</button></div>` : ''}</div>
@@ -435,7 +476,7 @@ function renderPodium(s) {
   const ranked = s.players.filter(p => p.gameScore > 0 || p.connected).sort((a, b) => b.gameScore - a.gameScore);
   const top = [ranked[1], ranked[0], ranked[2]];
   const heights = [120, 170, 90];
-  app.innerHTML = `<section class="screen center">
+  app.innerHTML = `<section class="screen center pic-intro">
     <div class="kicker">${esc(s.game.title)} · Final</div>
     <h2>${esc(ranked[0]?.name || 'Nobody')} takes it.</h2>
     <div class="podium">${top.map((p, i) => p ? `<div class="step"><b>${esc(p.name)}</b><small>${p.gameScore} pts</small><div class="bar" style="height:${heights[i]}px;border-color:${p.color};color:${p.color}">${[2, 1, 3][i]}</div></div>` : '').join('')}</div>
