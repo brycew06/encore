@@ -8,7 +8,7 @@ const splitArtists = s => String(s || '').split(/\s*,\s*/).map(x => x.trim()).fi
 
 const STYLE = `
 body:has(.scan-back) #cursor{display:none!important}
-.scan-back,.scan-back *{cursor:auto!important}.scan-back button,.scan-back label,.scan-back summary{cursor:pointer!important}.scan-back input{cursor:text!important}
+html .scan-back.scan-back,html .scan-back.scan-back *{cursor:auto!important}html .scan-back.scan-back button,html .scan-back.scan-back label,html .scan-back.scan-back summary{cursor:pointer!important}html .scan-back.scan-back input{cursor:text!important}
 .scan-back{position:fixed;inset:0;z-index:300;background:rgba(6,5,10,.82);backdrop-filter:blur(10px);display:grid;place-items:start center;overflow:auto;padding:5vh 14px}
 .scan{width:min(760px,100%);background:#100e17;border:1px solid rgba(255,255,255,.1);padding:28px;position:relative;color:#f2efe8;font-family:Inter,system-ui,sans-serif}
 .scan h2{font-size:clamp(26px,4vw,38px);font-weight:800;letter-spacing:-.03em;margin:4px 0 8px}

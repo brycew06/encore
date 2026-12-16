@@ -245,9 +245,12 @@
   .outro .credit { margin-top: 40px; font-family: var(--mono); font-size: 10px; letter-spacing: .2em; color: var(--dim); opacity: .7; text-transform: uppercase; }
 
   /* ---------- Cursor ---------- */
-  @media (pointer: fine) { body, button, a, label, .opt { cursor: none !important; } input, textarea { cursor: text !important; } }
-  #cursor { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; mix-blend-mode: difference; }
-  #cursor i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border: 1px solid #fff; border-radius: 50%; transition: width .25s, height .25s, left .25s, top .25s, background .25s; }
+  /* Custom cursor: the real pointer is only hidden once the circle is actually following a mouse (html.cc) */
+  @media (pointer: fine) { html.cc body, html.cc button, html.cc a, html.cc label, html.cc .opt, html.cc summary, html.cc select { cursor: none !important; } html.cc input, html.cc textarea { cursor: text !important; } }
+  #cursor { position: fixed; left: 0; top: 0; z-index: 2147483000; pointer-events: none; mix-blend-mode: difference; opacity: 0; transition: opacity .15s; }
+  html.cc #cursor { opacity: 1; }
+  #cursor::after { content: ""; position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; background: #fff; }
+  #cursor i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border: 1.5px solid #fff; border-radius: 50%; transition: width .25s, height .25s, left .25s, top .25s, background .25s; }
   #cursor.link i { left: -22px; top: -22px; width: 44px; height: 44px; background: rgba(255,255,255,.12); }
   @media (pointer: coarse) { #cursor { display: none; } }
 

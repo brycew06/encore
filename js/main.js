@@ -550,10 +550,18 @@ $('in-wrapped').addEventListener('change', () => {
 
 // ---------- cursor ----------
 const cur = $('cursor');
+// The real pointer stays visible until the circle is following a real mouse, and comes back
+// whenever the mouse leaves the window or a touch/pen is used.
+const root = document.documentElement;
+const fine = matchMedia('(pointer: fine)');
 addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || !fine.matches) { root.classList.remove('cc'); return; }
   cur.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-  cur.classList.toggle('link', !!e.target.closest('button, a, label, .opt'));
+  root.classList.add('cc');
+  cur.classList.toggle('link', !!(e.target instanceof Element && e.target.closest('button, a, label, .opt, summary')));
 });
+document.addEventListener('mouseleave', () => root.classList.remove('cc'));
+addEventListener('blur', () => root.classList.remove('cc'));
 
 // ---------- boot ----------
 (async function boot() {
