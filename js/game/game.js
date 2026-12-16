@@ -372,7 +372,7 @@ function renderStart(err = '') {
   <section class="screen">
     <div class="center" style="margin-bottom:34px">
       <div class="kicker">The encore to your Wrapped</div>
-      <h1>En<span>core</span></h1>
+      <h1 class="brand-title">Encore</h1>
       <p class="lead">A party game built from everyone's year in music. Scan your Wrapped, one person hosts on a big screen, and everyone joins with the room code on their phone.</p>
     </div>
     <div class="grid2">
