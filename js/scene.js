@@ -246,7 +246,7 @@ export function createScene(canvas, { onLabels } = {}) {
   };
 
   function buildOrbs(artists, arm) {
-    for (const o of orbs) { orbGroup.remove(o.mesh, o.halo); o.mesh.geometry.dispose(); o.mesh.material.dispose(); o.halo.material.dispose(); }
+    for (const o of orbs) { orbGroup.remove(o.mesh, o.halo, o.photo); o.mesh.geometry.dispose(); o.mesh.material.dispose(); o.halo.material.dispose(); o.photo.material.map?.dispose(); o.photo.material.dispose(); }
     orbs = [];
     const max = Math.max(1, ...artists.map((a, i) => a.min ?? (50 - i)));
     artists.forEach((a, i) => {
@@ -258,8 +258,35 @@ export function createScene(canvas, { onLabels } = {}) {
       halo.scale.setScalar(size * 5);
       const v = new THREE.Vector3(x, 0, z).applyAxisAngle(new THREE.Vector3(1, 0, 0), .5);
       mesh.position.copy(v); halo.position.copy(v);
-      orbGroup.add(mesh, halo);
-      orbs.push({ mesh, halo, name: a.name, rank: i + 1 });
+      const photo = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+      photo.scale.setScalar(size * 2.6); photo.position.copy(v); photo.visible = false;
+      orbGroup.add(mesh, halo, photo);
+      orbs.push({ mesh, halo, photo, color, name: a.name, rank: i + 1 });
+    });
+  }
+
+  // Swap each artist orb for a round photo with a colored ring
+  let pendingPictures = null;
+  function setOrbPictures(urls) {
+    pendingPictures = urls;
+    urls.forEach((url, i) => {
+      const o = orbs[i];
+      if (!o || !url) return;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (orbs[i] !== o) return;
+        const c = document.createElement('canvas'); c.width = c.height = 256;
+        const g = c.getContext('2d');
+        g.save(); g.beginPath(); g.arc(128, 128, 116, 0, TAU); g.clip();
+        g.drawImage(img, 0, 0, 256, 256); g.restore();
+        g.lineWidth = 10; g.strokeStyle = '#' + o.color.getHexString();
+        g.beginPath(); g.arc(128, 128, 120, 0, TAU); g.stroke();
+        const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+        o.photo.material.map = tex; o.photo.material.needsUpdate = true;
+        o.photo.visible = true; o.mesh.visible = false;
+      };
+      img.src = url;
     });
   }
 
@@ -268,6 +295,7 @@ export function createScene(canvas, { onLabels } = {}) {
     const res = fn(data) || {};
     state.spin = res.spin || 'y';
     orbTarget = res.orbs ? 1 : 0;
+    if (res.orbs && pendingPictures) setOrbPictures(pendingPictures);
     state.baseX = x;
     applyLayout();
     if (reduce) { pos.set(tp); col.set(tc); }
@@ -313,7 +341,7 @@ export function createScene(canvas, { onLabels } = {}) {
     orbOpacity += (orbTarget - orbOpacity) * k;
     const labels = [];
     for (const o of orbs) {
-      o.mesh.material.opacity = orbOpacity * .9; o.halo.material.opacity = orbOpacity * .55;
+      o.mesh.material.opacity = orbOpacity * .9; o.halo.material.opacity = orbOpacity * .55; o.photo.material.opacity = orbOpacity;
       o.mesh.getWorldPosition(v3); v3.project(camera);
       labels.push({ name: o.name, rank: o.rank, x: (v3.x + 1) / 2 * innerWidth, y: (1 - v3.y) / 2 * innerHeight - 18, visible: orbOpacity > .5 && v3.z < 1 });
     }
@@ -323,5 +351,5 @@ export function createScene(canvas, { onLabels } = {}) {
   }
   requestAnimationFrame(frame);
 
-  return { setShape };
+  return { setShape, setOrbPictures };
 }

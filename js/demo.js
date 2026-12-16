@@ -9,6 +9,8 @@ const CLUSTERS = {
 const ADJ = ['Midnight', 'Paper', 'Golden', 'Electric', 'Slow', 'Neon', 'Velvet', 'Broken', 'Summer', 'Hollow', 'Silver', 'Wild', 'Quiet', 'Crimson', 'Lucky', 'Static', 'Lonely', 'Satellite', 'Glass', 'Sugar', 'Late', 'Northern'];
 const NOUN = ['Arcade', 'Heart', 'Highway', 'Signals', 'Motel', 'Garden', 'Weather', 'Daydream', 'Machines', 'Letters', 'Tide', 'Fever', 'Parade', 'Hours', 'Mirrors', 'Cassette', 'Lights', 'Rooftops', 'Ghosts', 'Static', 'Summer', 'Telephone'];
 
+export const DEMO_ARTISTS = new Set(Object.values(CLUSTERS).flat());
+
 export const PERSONAS = {
   you:    { name: 'You',    seed: 11, order: 5,  mix: { indie: .36, electronic: .34, hiphop: .24, soul: .06 }, peaks: [[23, 2.4, 1], [13, 2, .35]], perDay: 44, skip: .19, focus: 1.05 },
   maya:   { name: 'Maya',   seed: 23, order: 9,  mix: { indie: .56, electronic: .08, hiphop: .06, soul: .30 }, peaks: [[7, 1.6, 1], [17, 2, .5]],   perDay: 30, skip: .09, focus: 1.6 },

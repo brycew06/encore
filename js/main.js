@@ -5,6 +5,7 @@ import { demoPlays, PERSONAS } from './demo.js';
 import { compat, compatLabel, shared, firsts, crewShared, superlatives } from './compare.js';
 import { encode, decode, validate, safeWrappedUrl } from './share.js';
 import { spotifyEnabled, startAuth, handleCallback } from './spotify.js';
+import { artistInfo, trackCover, fansLabel } from './media.js';
 
 // ---------- helpers ----------
 const $ = id => document.getElementById(id);
@@ -122,6 +123,7 @@ function renderStory() {
   if (full) { renderMinutes(me); renderClock(me); renderTimeline(me); renderDiscovery(me); }
   renderArtists(me); renderTracks(me); renderCrew(); renderOutro(me);
   rebuildNav();
+  hydrateMedia(me);
 }
 
 let counterDone = false;
@@ -197,10 +199,11 @@ function renderArtists(me) {
   } else $('a-note').textContent = 'Your all-time top artists according to Spotify. Upload your data export to see minutes and first-listen dates.';
   const max = Math.max(1, ...a.slice(0, 10).map(x => x.min || 0));
   $('a-list').innerHTML = a.slice(0, 10).map((x, i) => `
-    <li><span class="rk">${String(i + 1).padStart(2, '0')}</span>
-      <span class="nm"><b>${esc(x.name)}</b>${full ? `<small>${fmt(x.plays)} streams · since ${esc(isoLabel(x.first))}</small>` : ''}</span>
+    <li class="media"><span class="rk">${String(i + 1).padStart(2, '0')}</span>
+      <img class="av round" alt="" data-artist="${esc(x.name)}">
+      <span class="nm"><b>${esc(x.name)}</b><small>${full ? `${fmt(x.plays)} streams · since ${esc(isoLabel(x.first))}` : ''}<span class="fans"></span></small></span>
       <span class="vl">${full ? fmt(x.min) + ' min' : ''}</span>
-      ${full ? `<i class="bar" style="--w:calc((100% - 38px) * ${(x.min / max).toFixed(3)})"></i>` : ''}</li>`).join('');
+      ${full ? `<i class="bar" style="--w:calc((100% - 78px) * ${(x.min / max).toFixed(3)})"></i>` : ''}</li>`).join('');
 }
 
 function smoothPath(pts) {
@@ -255,10 +258,11 @@ function renderTracks(me) {
   } else $('k-note').textContent = t[0] ? t[0].artist : '';
   const max = Math.max(1, ...t.slice(0, 10).map(x => x.plays || 0));
   $('k-list').innerHTML = t.slice(0, 10).map((x, i) => `
-    <li><span class="rk">${String(i + 1).padStart(2, '0')}</span>
+    <li class="media"><span class="rk">${String(i + 1).padStart(2, '0')}</span>
+      <img class="av" alt="" data-cover-artist="${esc(x.artist)}" data-cover-track="${esc(x.name)}">
       <span class="nm"><b>${esc(x.name)}</b><small>${esc(x.artist)}${full && x.peakDay >= 0 ? ` · peaked ${dateLabel(me.year, x.peakDay)} (${x.peakPlays}×)` : ''}</small></span>
       <span class="vl">${full ? fmt(x.plays) + ' plays' : ''}</span>
-      ${full ? `<i class="bar" style="--w:calc((100% - 38px) * ${(x.plays / max).toFixed(3)})"></i>` : ''}</li>`).join('');
+      ${full ? `<i class="bar" style="--w:calc((100% - 78px) * ${(x.plays / max).toFixed(3)})"></i>` : ''}</li>`).join('');
 }
 
 function renderDiscovery(me) {
@@ -279,6 +283,26 @@ function renderDiscovery(me) {
     <div><dt>Different songs</dt><dd>${fmt(me.uniqueTracks)}</dd></div>
     <div><dt>Skip rate</dt><dd>${Math.round(me.skipRate * 100)}%</dd></div>
     <div><dt>Longest streak</dt><dd>${me.streak} days</dd></div>`;
+}
+
+// Fill in artist photos, fan counts and album covers once they arrive
+let mediaRun = 0;
+async function hydrateMedia(me) {
+  const run = ++mediaRun;
+  const artists = me.topArtists.slice(0, 10);
+  const infos = await Promise.all(artists.map(a => artistInfo(a.name)));
+  if (run !== mediaRun) return;
+  document.querySelectorAll('#a-list img[data-artist]').forEach((img, i) => {
+    const info = infos[i];
+    if (info?.picture) { img.src = info.picture; img.classList.add('in'); }
+    const f = img.parentElement.querySelector('.fans');
+    if (f && info?.fans != null) f.textContent = (f.parentElement.textContent.trim() ? ' · ' : '') + fansLabel(info.fans);
+  });
+  scene.setOrbPictures(infos.slice(0, 8).map(x => x?.picture || null));
+  document.querySelectorAll('#k-list img[data-cover-track]').forEach(async img => {
+    const url = await trackCover(img.dataset.coverArtist, img.dataset.coverTrack);
+    if (run === mediaRun && url) { img.src = url; img.classList.add('in'); }
+  });
 }
 
 // ---------- crew ----------

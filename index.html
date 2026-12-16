@@ -56,7 +56,17 @@
   nav.top { display: flex; gap: 6px; }
   nav.top button { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; padding: 9px 14px; border: 1px solid transparent; transition: border-color .3s, background .3s; }
   nav.top button:hover { border-color: var(--line); }
-  nav.top button em { font-style: normal; opacity: .5; margin-right: 6px; }
+  nav.top button em, nav.top a em { font-style: normal; opacity: .5; margin-right: 6px; }
+  nav.top a.game-link { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; padding: 9px 14px; border: 1px solid var(--lime); color: var(--lime); text-decoration: none; }
+  nav.top a.game-link:hover { background: var(--lime); color: var(--bg); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 720px; margin: 30px auto 0; text-align: left; }
+  .mode { display: grid; gap: 8px; padding: 22px; border: 1px solid var(--line); background: rgba(20,18,28,.6); backdrop-filter: blur(10px); text-decoration: none; transition: .3s; }
+  .mode:hover { border-color: var(--lime); background: rgba(198,255,61,.07); transform: translateY(-3px); }
+  .mode .ix { font-family: var(--mono); font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--lime); }
+  .mode strong { font-size: 30px; font-weight: 800; letter-spacing: -.04em; }
+  .mode small { font-size: 13px; line-height: 1.55; color: var(--dim); font-weight: 300; }
+  .mode .go { font-family: var(--mono); font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; margin-top: 4px; }
+  @media (max-width: 700px) { .modes { grid-template-columns: 1fr; } }
   body:not(.has-data) nav.top .needs-data { display: none; }
 
   .dots { position: fixed; right: 4vw; top: 50%; transform: translateY(-50%); z-index: 20; display: flex; flex-direction: column; gap: 16px; }
@@ -178,6 +188,12 @@
   .list li .bar { position: absolute; left: 38px; bottom: -1px; height: 1px; background: var(--lime); width: 0; transition: width 1.2s cubic-bezier(.2,.7,.2,1); }
   .panel.active .list li .bar, .panel.seen .list li .bar { width: var(--w); }
   .list li:first-child .nm b { color: var(--lime); }
+  .list li.media { grid-template-columns: 26px 40px 1fr auto; }
+  .list li.media .bar { left: 78px; }
+  .av { width: 40px; height: 40px; object-fit: cover; background: rgba(255,255,255,.06); opacity: 0; transition: opacity .6s; display: block; }
+  .av.in { opacity: 1; }
+  .av.round { border-radius: 50%; }
+  .list li.media:not(:has(.av.in)) .av { opacity: 1; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
   .legend i { width: 9px; height: 9px; display: inline-block; }
@@ -268,6 +284,7 @@
     <button class="needs-data" data-go="p-minutes"><em>02</em>Your year</button>
     <button class="needs-data" data-go="p-crew"><em>03</em>Crew</button>
     <button class="needs-data" data-go="p-outro"><em>04</em>Share</button>
+    <a class="game-link" href="game.html"><em>★</em>Game Night</a>
   </nav>
 </header>
 
@@ -282,11 +299,12 @@
     <div class="reveal">
       <div class="kicker scramble">Your year in sound, expanded</div>
       <h1>Encore<span>Unwrapped</span></h1>
-      <p class="lead">Wrapped gives you a few slides. Encore takes the full listening history behind them and turns it into a year you can explore, then lines it up against your friends and family.</p>
-      <div class="row choices">
-        <button class="btn solid" data-go="p-load">Load my year →</button>
-        <button class="btn" id="btn-demo-hero">Try the demo crew</button>
+      <p class="lead">Wrapped gives you a few slides. Encore takes the full listening history behind them and gives you two ways to play with it.</p>
+      <div class="modes">
+        <button class="mode" data-go="p-load"><span class="ix">Mode 01</span><strong>Deep Dive</strong><small>Your whole year as a 3D story: every day, every hour, every artist, plus friend comparisons.</small><span class="go">Load my year →</span></button>
+        <a class="mode" href="game.html"><span class="ix">Mode 02</span><strong>Game Night</strong><small>Live party games built from everyone's listening. Host a room and friends join from their phones.</small><span class="go">Host or join →</span></a>
       </div>
+      <div class="row choices" style="margin-top:14px"><button class="btn small" id="btn-demo-hero">Or try the Deep Dive demo</button></div>
     </div>
   </section>
 
@@ -468,6 +486,7 @@
       <div class="row choices">
         <button class="btn solid" id="o-share">Copy my invite link</button>
         <a class="btn" id="o-wrapped" target="_blank" rel="noopener noreferrer" hidden>Open my original Wrapped ↗</a>
+        <a class="btn" href="game.html">Start a Game Night →</a>
         <button class="btn" data-go="p-minutes">Replay my year ↑</button>
         <button class="btn" id="o-restart">Start over</button>
       </div>
