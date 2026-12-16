@@ -22,17 +22,25 @@ Then open http://127.0.0.1:5174
   directly, with no server of our own. If the host closes the tab, the room ends.
 
 ### Games
-- **Deep Cut:** type an artist that fits the prompt. Rarer artists (fewer Deezer fans) score more, and duplicate answers split the points.
+- **Deep Cut:** eight artist tiles, mostly from one friend's Wrapped (top 5 artists plus everyone on their top songs) and a few decoys. Tap the most niche real one: fewer monthly listeners score more, decoys score zero, and the same pick splits the points.
 - **Whose Wrapped?:** clues about a mystery card appear one at a time. Guess whose it is.
 - **Cover Zoom:** a blurred, zoomed-in album cover from someone's top tracks. Name the song.
-- **Higher or Lower:** which artist has more fans, or which did your friend play more?
+- **Higher or Lower:** which artist has more monthly listeners, or which did your friend play more?
 - **Rank 'Em:** put a friend's top 5 artists back in order.
 
-## Photos, covers and fan counts
-- Artist photos and fan counts come from Deezer's public API (JSONP, no key needed).
-  Spotify doesn't make monthly listener counts available, so Deezer fans stand in as the "how niche" measure.
-- Album covers come from the iTunes Search API.
-- Results are cached in localStorage. The fictional demo artists get generated art and made-up fan counts.
+## Getting your year in
+- **Scan my Wrapped** (quickest): screenshot the Wrapped summary card, plus your "Your Top Songs" playlist if you want better games.
+  Tesseract.js reads the text in the browser (nothing is uploaded), artist names are checked against Deezer
+  (fixing misreads and names Spotify cut off), and you review everything before it's saved.
+  Spotify playlist and Wrapped links can't be read by other sites, which is why this uses screenshots.
+- **Data export:** the full streaming history zip, for the complete Deep Dive.
+
+## Monthly listeners, photos and covers
+- Monthly listeners come from kworb.net's chart of the top 2,500 artists. A GitHub Action
+  (`.github/workflows/listeners.yml`) copies it into `data/listeners.json` once a day. Artists below the chart
+  (about 6M) show as "Under 6M", and Deezer fan counts only break ties among them.
+- Artist photos come from Deezer's public API (JSONP, no key needed). Album covers come from the iTunes Search API.
+- Results are cached in localStorage. The fictional demo artists get generated art and made-up numbers.
 
 ## Crew comparisons
 Each person loads their own year and copies an invite link (`#add=<code>`). The code is a gzip-compressed
@@ -45,5 +53,7 @@ summary: top 50 artists and tracks, plus listening by hour, day and month. Frien
 - `js/scene.js`: Three.js particle scenes
 - `js/main.js`: UI
 - `js/demo.js`: fictional demo crew
-- `js/media.js`: artist photos, fan counts, album covers
+- `js/media.js`: artist photos, monthly listeners, album covers, name checks
+- `js/ocr.js`, `js/scan.js`: screenshot reading and the review screen
+- `scripts/fetch_listeners.py`: the daily kworb copy
 - `js/game/`: Game Night (`net.js` rooms, `games.js` rules and scoring, `game.js` engine and UI)

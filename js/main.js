@@ -5,7 +5,8 @@ import { demoPlays, PERSONAS } from './demo.js';
 import { compat, compatLabel, shared, firsts, crewShared, superlatives } from './compare.js';
 import { encode, decode, validate, safeWrappedUrl } from './share.js';
 import { spotifyEnabled, startAuth, handleCallback } from './spotify.js';
-import { artistInfo, trackCover, fansLabel } from './media.js';
+import { artistInfo, trackCover, artistReach } from './media.js';
+import { openScan } from './scan.js';
 
 // ---------- helpers ----------
 const $ = id => document.getElementById(id);
@@ -116,10 +117,10 @@ function renderStory() {
   const me = state.me;
   document.body.classList.toggle('has-data', !!me);
   if (!me) { rebuildNav(); return; }
-  const full = me.kind !== 'api';
+  const full = me.kind === 'export';
   document.querySelectorAll('.needs-full').forEach(p => p.classList.toggle('off', !full));
   $('hud-name').textContent = `${me.name} · ${me.year}`;
-  $('hud-sub').textContent = full ? `${fmt(me.totalMin)} minutes · ${fmt(me.uniqueArtists)} artists` : 'Top artists & tracks';
+  $('hud-sub').textContent = full ? `${fmt(me.totalMin)} minutes · ${fmt(me.uniqueArtists)} artists` : me.kind === 'wrapped' ? [me.totalMin ? `${fmt(me.totalMin)} minutes` : '', me.genre].filter(Boolean).join(' · ') || 'From your Wrapped' : 'Top artists & tracks';
   if (full) { renderMinutes(me); renderClock(me); renderTimeline(me); renderDiscovery(me); }
   renderArtists(me); renderTracks(me); renderCrew(); renderOutro(me);
   rebuildNav();
@@ -190,13 +191,13 @@ function renderClock(me) {
 }
 
 function renderArtists(me) {
-  const a = me.topArtists, full = me.kind !== 'api';
+  const a = me.topArtists, full = me.kind === 'export';
   const top = a[0];
   $('a-top').textContent = top ? top.name : 'Top artists';
   $('a-top').dataset.final = $('a-top').textContent;
   if (full && top) {
     $('a-note').innerHTML = `Your #1, with <b>${fmt(top.min)} minutes</b> (${Math.round(top.min / me.totalMin * 100)}% of your year). You first played them on ${esc(isoLabel(top.first))}${top.active ? `, and they showed up in ${top.active} of 12 months` : ''}.`;
-  } else $('a-note').textContent = 'Your all-time top artists according to Spotify. Upload your data export to see minutes and first-listen dates.';
+  } else $('a-note').textContent = me.kind === 'wrapped' ? `Your top ${a.length} from Wrapped${me.genre ? `, in a ${me.genre} year` : ''}. Upload your data export to see minutes and first-listen dates.` : 'Your all-time top artists according to Spotify. Upload your data export to see minutes and first-listen dates.';
   const max = Math.max(1, ...a.slice(0, 10).map(x => x.min || 0));
   $('a-list').innerHTML = a.slice(0, 10).map((x, i) => `
     <li class="media"><span class="rk">${String(i + 1).padStart(2, '0')}</span>
@@ -249,7 +250,7 @@ function renderTimeline(me) {
 }
 
 function renderTracks(me) {
-  const t = me.topTracks, full = me.kind !== 'api';
+  const t = me.topTracks, full = me.kind === 'export';
   $('k-top').textContent = t[0] ? t[0].name : 'Top tracks';
   $('k-top').dataset.final = $('k-top').textContent;
   if (full && t[0]) {
@@ -290,13 +291,13 @@ let mediaRun = 0;
 async function hydrateMedia(me) {
   const run = ++mediaRun;
   const artists = me.topArtists.slice(0, 10);
-  const infos = await Promise.all(artists.map(a => artistInfo(a.name)));
+  const infos = await Promise.all(artists.map(a => artistReach(a.name)));
   if (run !== mediaRun) return;
   document.querySelectorAll('#a-list img[data-artist]').forEach((img, i) => {
     const info = infos[i];
     if (info?.picture) { img.src = info.picture; img.classList.add('in'); }
     const f = img.parentElement.querySelector('.fans');
-    if (f && info?.fans != null) f.textContent = (f.parentElement.textContent.trim() ? ' · ' : '') + fansLabel(info.fans);
+    if (f && info) f.textContent = (f.parentElement.textContent.trim() ? ' · ' : '') + info.label;
   });
   scene.setOrbPictures(infos.slice(0, 8).map(x => x?.picture || null));
   document.querySelectorAll('#k-list img[data-cover-track]').forEach(async img => {
@@ -435,9 +436,9 @@ $('share-file-btn').addEventListener('click', async () => {
 });
 
 function renderOutro(me) {
-  $('o-title').textContent = me.kind !== 'api' ? `${fmt(me.totalMin)} min.` : 'Encore.';
+  $('o-title').textContent = me.totalMin ? `${fmt(me.totalMin)} min.` : 'Encore.';
   $('o-title').dataset.final = $('o-title').textContent;
-  $('o-lead').textContent = me.kind !== 'api'
+  $('o-lead').textContent = me.kind === 'export'
     ? `${me.year}: ${me.topArtists[0]?.name || ''} on top, ${fmt(me.uniqueArtists)} artists in total. Send your card to someone whose taste you want to judge.`
     : 'Send your card to someone whose taste you want to judge.';
   const w = $('o-wrapped');
@@ -462,7 +463,7 @@ function setMe(summary, jump = true) {
   state.me = summary;
   save('encore.me', summary);
   renderStory();
-  if (jump) requestAnimationFrame(() => $(summary.kind === 'api' ? 'p-artists' : 'p-minutes').scrollIntoView({ behavior: 'smooth' }));
+  if (jump) requestAnimationFrame(() => $(summary.kind !== 'export' ? 'p-artists' : 'p-minutes').scrollIntoView({ behavior: 'smooth' }));
 }
 function renderYears(years, current) {
   $('year-row').innerHTML = years.length > 1
@@ -516,6 +517,10 @@ function runDemo() {
   }, 30);
 }
 $('btn-demo').addEventListener('click', runDemo);
+$('btn-scan').addEventListener('click', () => openScan({
+  name: myMeta().name,
+  onSave: card => { state.plays = null; renderYears([], 0); status(`Saved your Wrapped: ${card.topArtists.length} top artists, ${card.topTracks.length} songs.`); setMe(validate({ ...card, wrappedUrl: myMeta().wrappedUrl })); },
+}));
 $('btn-demo-hero').addEventListener('click', runDemo);
 
 $('btn-connect').addEventListener('click', () => {

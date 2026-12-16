@@ -157,6 +157,22 @@
     .hl { grid-template-columns: 1fr 1fr; } .hl .vs { display: none; }
     main { align-items: flex-start; }
   }
+
+  /* Deep Cut tiles */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 12px; border: 1px solid var(--line); background: rgba(255,255,255,.02); color: var(--ink, #f2efe8); text-align: center; transition: .2s; }
+  .tile img, .tile .ph { width: 100%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.06); display: grid; place-items: center; font-size: 28px; font-weight: 800; }
+  .tile b { font-size: 13px; font-weight: 600; line-height: 1.25; }
+  button.tile:hover { border-color: rgba(198,255,61,.5); }
+  .tile.on { border-color: var(--lime); background: rgba(198,255,61,.08); }
+  .tile:disabled:not(.on) { opacity: .45; }
+  .tile em { font-style: normal; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: var(--lime); }
+  .tile.decoy { opacity: .55; }
+  .tile.decoy em { color: var(--coral); }
+  .tile.best { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime) inset; }
+  .tile .by { display: flex; gap: 3px; min-height: 18px; }
+  .tile .by i { width: 18px; height: 18px; border-radius: 50%; font-style: normal; font-size: 10px; font-weight: 800; color: var(--bg); display: grid; place-items: center; }
+  @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); } .tile img, .tile .ph { width: 64%; } }
 </style>
 </head>
 <body>

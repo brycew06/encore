@@ -1,18 +1,17 @@
 // The five Game Night games. Runs on the host only.
 // buildRounds → [{ pub, secret }]; scoreRound → { points: {id: n}, rows, reveal }.
-import { artistInfo, trackCover, nicheScore, fansLabel } from '../media.js';
-import { crewShared } from '../compare.js';
+import { artistInfo, trackCover, artistReach, listenersData } from '../media.js';
 import { persona } from '../stats.js';
 
 export const GAMES = [
-  { key: 'deepcut', title: 'Deep Cut', tag: 'Rare answers win', time: 25, minCards: 2,
-    blurb: 'Type an artist that fits the prompt. Wrong answers score zero. Right answers score more the fewer fans the artist has, and you share the points if someone else names the same one.' },
+  { key: 'deepcut', title: 'Deep Cut', tag: 'Rare answers win', time: 20, minCards: 2,
+    blurb: 'Eight artists, most of them from one friend\'s Wrapped and a few decoys. Tap the most niche one that\'s really theirs. Fewer monthly listeners means more points, a decoy scores zero, and you split the points with anyone who taps the same artist.' },
   { key: 'whose', title: 'Whose Wrapped?', tag: 'Guess the listener', time: 25, minCards: 3,
     blurb: 'Clues about a mystery card show up every few seconds. Lock in whose it is. The earlier you guess right, the more you score.' },
   { key: 'cover', title: 'Cover Zoom', tag: 'Album art', time: 20, minCards: 2,
     blurb: 'A cover from someone\'s top tracks starts zoomed and blurred, then slowly comes into focus. Pick the song before everyone else does.' },
   { key: 'hl', title: 'Higher or Lower', tag: 'Quick fire', time: 12, minCards: 1,
-    blurb: 'Two artists from the crew\'s lists. Which has more fans, or which did your friend actually play more? Fast answers earn bonus points.' },
+    blurb: 'Two artists from the crew\'s lists. Which has more monthly listeners, or which did your friend actually play more? Fast answers earn bonus points.' },
   { key: 'rank', title: "Rank 'Em", tag: 'Know your friends', time: 35, minCards: 2,
     blurb: 'Put a friend\'s top 5 artists back in order. Points for every artist in the right spot, and a few for being one spot off.' },
 ];
@@ -21,6 +20,17 @@ export const gameByKey = k => GAMES.find(g => g.key === k);
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]);
+const splitArtists = s => String(s || '').split(/\s*,\s*/).map(x => x.trim()).filter(Boolean);
+const firstArtist = s => splitArtists(s)[0] || '';
+
+/** Every artist in someone's Wrapped: top artists first, then everyone on their top songs. */
+export function artistPool(card) {
+  const seen = new Set(), out = [];
+  const add = n => { const k = normName(n); if (k && !seen.has(k)) { seen.add(k); out.push(n); } };
+  (card.topArtists || []).forEach(a => add(a.name));
+  (card.topTracks || []).forEach(t => splitArtists(t.artist).forEach(add));
+  return out;
+}
 
 // ---------- answer matching ----------
 export function normName(s) {
@@ -61,32 +71,34 @@ export async function buildRounds(key, players) {
   return [];
 }
 
-function deepCutRounds(cards) {
-  const pool = [];
-  for (const P of cards) {
-    pool.push({ type: 'top', prompt: `Name an artist in ${P.name}'s top 50`, sitOut: [P.id], cands: P.card.topArtists.map(a => a.name), owner: P.id });
-    const yr = String(P.card.year);
-    const disc = P.card.topArtists.filter(a => a.first?.startsWith(yr)).map(a => a.name);
-    if (disc.length >= 3) pool.push({ type: 'disc', prompt: `Name an artist ${P.name} discovered in ${yr}`, sub: 'First-ever play this year, and still made their top 50.', sitOut: [P.id], cands: disc, owner: P.id });
-    for (const Q of cards) {
-      if (Q === P) continue;
-      const qs = new Set(Q.card.topArtists.map(a => normName(a.name)));
-      const diff = P.card.topArtists.filter(a => !qs.has(normName(a.name))).map(a => a.name);
-      if (diff.length >= 5) pool.push({ type: 'diff', prompt: `Name an artist in ${P.name}'s top 50 that's NOT in ${Q.name}'s`, sitOut: [P.id], cands: diff, owner: P.id });
-    }
+async function deepCutRounds(cards) {
+  const L = await listenersData();
+  const pools = new Map(cards.map(P => [P.id, artistPool(P.card)]));
+  const order = shuffle(cards);
+  const rounds = [];
+  for (let i = 0; i < 7; i++) {
+    const P = order[i % order.length];
+    const own = pools.get(P.id);
+    const ownKeys = new Set(own.map(normName));
+    const top = shuffle(own.slice(0, P.card.topArtists.length > 5 ? 15 : 5)).slice(0, 2);
+    const rest = shuffle(own.filter(n => !top.includes(n)));
+    const real = [...top, ...rest].slice(0, 6);
+    // decoys: other people's artists first, then well-known names from the listener chart
+    const decoyPool = shuffle([...new Set(cards.filter(Q => Q !== P).flatMap(Q => pools.get(Q.id)))].filter(n => !ownKeys.has(normName(n))));
+    const fill = shuffle(L.names.slice(0, 600)).filter(n => !ownKeys.has(normName(n)));
+    const need = Math.max(2, 8 - real.length);
+    const decoys = [...decoyPool.slice(0, need), ...fill].slice(0, need);
+    if (real.length < 3) continue;
+    const names = shuffle([...real, ...decoys]);
+    const infos = await Promise.all(names.map(n => withTimeout(artistInfo(n), 4000, {})));
+    rounds.push({
+      pub: { kind: 'tiles', prompt: `Tap the most niche artist in ${P.name}'s Wrapped`, sub: "Some of these aren't theirs. Fewer monthly listeners = more points. Same pick = split points.",
+        tiles: names.map((n, k) => ({ name: n, picture: infos[k].picture || null })), sitOut: [P.id] },
+      secret: { owner: P.id, real: names.filter(n => ownKeys.has(normName(n))) },
+    });
+    names.forEach(n => artistReach(n)); // warm listener lookups for scoring
   }
-  const shared = crewShared(cards.map(c => c.card)).map(r => r.name);
-  if (shared.length >= 3) pool.push({ type: 'shared', prompt: 'Name an artist that two or more of you have in your top 50', sitOut: [], cands: shared }, { type: 'shared', prompt: 'Name ANY artist from anyone\'s top 50 here', sub: 'Easy to get right. Hard to get rare.', sitOut: [], cands: [...new Set(cards.flatMap(c => c.card.topArtists.map(a => a.name)))] });
-
-  // one "top" round per player first, then fill with variety
-  const tops = shuffle(pool.filter(p => p.type === 'top'));
-  const rest = shuffle(pool.filter(p => p.type !== 'top'));
-  const chosen = [...tops.slice(0, 4), ...rest].slice(0, 7);
-  while (chosen.length < 7 && tops.length) chosen.push(tops[chosen.length % tops.length]);
-  return shuffle(chosen).map(r => {
-    r.cands.forEach(name => artistInfo(name)); // warm the cache in the background
-    return { pub: { kind: 'text', prompt: r.prompt, sub: r.sub || 'Rarer artist = more points.', sitOut: r.sitOut, placeholder: 'Type an artist…' }, secret: r };
-  });
+  return rounds;
 }
 
 async function whoseRounds(cards, players) {
@@ -95,11 +107,13 @@ async function whoseRounds(cards, players) {
   return Promise.all(targets.map(async T => {
     const c = T.card, clues = [];
     if (c.hours) { const p = persona(c.hours); clues.push({ text: `Listening personality: ${p.name}. Peaks around ${(p.peak % 12 || 12) + (p.peak < 12 ? ' AM' : ' PM')}.` }); }
-    if (c.totalMin) clues.push({ text: `${Math.round(c.totalMin).toLocaleString()} minutes this year across ${(c.uniqueArtists || 0).toLocaleString()} artists.` });
-    const deep = c.topArtists[Math.min(c.topArtists.length - 1, 30 + Math.floor(Math.random() * 15))] || c.topArtists[c.topArtists.length - 1];
-    if (deep) { const info = await withTimeout(artistInfo(deep.name), 4000, {}); clues.push({ text: `A deep cut from their top 50: ${deep.name}.`, img: info.picture || null, round: true }); }
+    if (c.genre) clues.push({ text: `Top genre: ${c.genre}.` });
+    if (c.totalMin) clues.push({ text: `${Math.round(c.totalMin).toLocaleString()} minutes this year${c.uniqueArtists ? ` across ${c.uniqueArtists.toLocaleString()} artists` : ''}.` });
+    const pool = artistPool(c), deepList = pool.slice(Math.min(pool.length - 1, c.topArtists.length > 5 ? 25 : 5));
+    const deep = pick(deepList.length ? deepList : pool);
+    if (deep) { const info = await withTimeout(artistInfo(deep), 4000, {}); clues.push({ text: `A deep cut from their Wrapped: ${deep}.`, img: info.picture || null, round: true }); }
     const tr = c.topTracks?.[Math.floor(Math.random() * Math.min(5, c.topTracks.length))];
-    if (tr) { const cover = await withTimeout(trackCover(tr.artist, tr.name), 4000, null); clues.push({ text: `One of their top songs: "${tr.name}" by ${tr.artist}.`, img: cover }); }
+    if (tr) { const cover = await withTimeout(trackCover(firstArtist(tr.artist), tr.name), 4000, null); clues.push({ text: `One of their top songs: "${tr.name}" by ${tr.artist}.`, img: cover }); }
     const one = c.topArtists[0];
     if (one) { const info = await withTimeout(artistInfo(one.name), 4000, {}); clues.push({ text: `Their #1 artist: ${one.name}.`, img: info.picture || null, round: true }); }
     return { pub: { kind: 'clues', prompt: 'Whose Wrapped is this?', sub: 'A new clue every 5 seconds. Guess early for more points.', clues, clueEvery: 5, choices, sitOut: [] }, secret: { owner: T.id, secretSitOut: [T.id] } };
@@ -114,7 +128,7 @@ async function coverRounds(cards) {
     const P = owners[i % owners.length];
     const t = pick((P.card.topTracks || []).slice(0, 15));
     if (!t || rounds.some(r => r.secret.track.name === t.name)) continue;
-    const cover = await withTimeout(trackCover(t.artist, t.name), 5000, null);
+    const cover = await withTimeout(trackCover(firstArtist(t.artist), t.name), 5000, null);
     if (!cover) continue;
     const label = x => `${x.name} — ${x.artist}`;
     const decoys = shuffle(allTracks.filter(x => x.name !== t.name && x.artist !== t.artist)).filter((x, k, arr) => arr.findIndex(y => y.name === x.name) === k).slice(0, 3);
@@ -126,8 +140,8 @@ async function coverRounds(cards) {
 }
 
 async function hlRounds(cards) {
-  const names = shuffle([...new Set(cards.flatMap(c => c.card.topArtists.map(a => a.name)))]).slice(0, 30);
-  const infos = (await withTimeout(Promise.all(names.map(n => artistInfo(n))), 9000, [])).filter(i => i && i.fans != null);
+  const names = shuffle([...new Set(cards.flatMap(c => artistPool(c.card)))]).slice(0, 36);
+  const infos = (await withTimeout(Promise.all(names.map(n => artistReach(n))), 9000, [])).filter(Boolean);
   const rounds = [];
   const used = new Set();
   for (let k = 0; k < 40 && rounds.length < 8; k++) {
@@ -144,10 +158,11 @@ async function hlRounds(cards) {
       if (infos.length < 2) continue;
       const a = pick(infos), b = pick(infos);
       const key = [a.name, b.name].sort().join('|');
-      if (a === b || used.has(key) || Math.max(a.fans, b.fans) / Math.max(1, Math.min(a.fans, b.fans)) < 1.2) continue;
+      if (a === b || used.has(key) || (!a.listeners && !b.listeners)) continue;
+      if (a.listeners && b.listeners && Math.max(a.listeners, b.listeners) / Math.min(a.listeners, b.listeners) < 1.15) continue;
       used.add(key);
-      rounds.push({ pub: { kind: 'hl', prompt: 'Who has more fans?', sub: 'Fan counts from Deezer.', a: { name: a.name, picture: a.picture }, b: { name: b.name, picture: b.picture }, sitOut: [] },
-        secret: { answer: a.fans > b.fans ? 'a' : 'b', va: fansLabel(a.fans), vb: fansLabel(b.fans) } });
+      rounds.push({ pub: { kind: 'hl', prompt: 'Who has more monthly listeners?', sub: 'Spotify monthly listeners, via kworb.net.', a: { name: a.name, picture: a.picture }, b: { name: b.name, picture: b.picture }, sitOut: [] },
+        secret: { answer: (a.listeners || 0) > (b.listeners || 0) ? 'a' : 'b', va: a.short, vb: b.short } });
     }
   }
   return rounds;
@@ -171,26 +186,31 @@ export async function scoreRound(key, round, answers, players, timeSec) {
   const speed = at => Math.max(0, 1 - at / (timeSec * 1000));
 
   if (key === 'deepcut') {
-    const matched = new Map();
-    for (const [id, a] of answers) matched.set(id, matchName(a.value, S.cands));
+    const tiles = round.pub.tiles, real = new Set(S.real);
+    const reach = await withTimeout(Promise.all(tiles.map(t => artistReach(t.name))), 6000, []);
+    const reachOf = n => reach.find(r => r && r.name === n) || { score: 50, short: '?', label: '' };
     const counts = new Map();
-    for (const m of matched.values()) if (m) counts.set(m, (counts.get(m) || 0) + 1);
+    for (const [, a] of answers) { const n = tiles[a.value]?.name; if (n && real.has(n)) counts.set(n, (counts.get(n) || 0) + 1); }
     let misses = 0;
     for (const [id, a] of answers) {
-      const m = matched.get(id);
-      if (!m) { misses++; rows.push({ id, answer: a.value, points: 0, note: 'Not on the list' }); points[id] = 0; continue; }
-      const info = await withTimeout(artistInfo(m), 5000, { fans: null });
-      const k = counts.get(m);
-      const pts = Math.round(nicheScore(info.fans) / Math.sqrt(k));
+      const t = tiles[a.value];
+      if (!t || !real.has(t.name)) { misses++; points[id] = 0; rows.push({ id, answer: t ? t.name : '—', points: 0, note: `Not in ${nameOf(S.owner)}'s Wrapped` }); continue; }
+      const r = reachOf(t.name), k = counts.get(t.name);
+      const pts = Math.round(r.score / k);
       points[id] = pts;
-      rows.push({ id, answer: m, points: pts, note: `${fansLabel(info.fans)}${k > 1 ? ` · shared by ${k}` : ''}`, img: info.picture || null });
+      rows.push({ id, answer: t.name, points: pts, note: `${r.label}${k > 1 ? ` · split ${k} ways` : ''}`, img: t.picture });
     }
     const eligible = players.filter(p => !round.pub.sitOut.includes(p.id) && p.connected).length;
     misses += Math.max(0, eligible - answers.size);
-    if (S.owner && misses) { points[S.owner] = (points[S.owner] || 0) + misses * 15; rows.push({ id: S.owner, answer: '(answer key)', points: misses * 15, note: `+15 for each miss` }); }
-    const infos = await withTimeout(Promise.all(S.cands.slice(0, 50).map(n => artistInfo(n))), 3500, []);
-    const deepest = infos.filter(i => i && i.fans != null).sort((a, b) => a.fans - b.fans)[0];
-    return { points, rows: rows.sort((a, b) => b.points - a.points), reveal: { title: deepest ? `Deepest possible cut: ${deepest.name}` : 'Answers', sub: deepest ? fansLabel(deepest.fans) : '', img: deepest?.picture || null } };
+    if (misses) { points[S.owner] = (points[S.owner] || 0) + misses * 15; rows.push({ id: S.owner, answer: '(their Wrapped)', points: misses * 15, note: '+15 for each miss' }); }
+    const picks = new Map();
+    for (const [id, a] of answers) { const n = tiles[a.value]?.name; if (n) picks.set(n, [...(picks.get(n) || []), id]); }
+    const realTiles = tiles.filter(t => real.has(t.name));
+    const best = realTiles.slice().sort((x, y) => reachOf(y.name).score - reachOf(x.name).score)[0];
+    return { points, rows: rows.sort((a, b) => b.points - a.points), reveal: {
+      title: best ? `Deepest cut: ${best.name}` : 'Answers', sub: best ? reachOf(best.name).label : '', img: best?.picture || null,
+      tiles: tiles.map(t => ({ name: t.name, picture: t.picture, label: real.has(t.name) ? reachOf(t.name).short : 'Not theirs', decoy: !real.has(t.name), best: t === best, by: picks.get(t.name) || [] })),
+    } };
   }
 
   if (key === 'whose') {

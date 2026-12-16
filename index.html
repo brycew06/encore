@@ -317,20 +317,25 @@
       <p class="tag">Everything runs in your browser. Your listening history never leaves this device.</p>
 
       <div class="options">
-        <label class="opt" id="drop">
+        <button class="opt" id="btn-scan">
           <span class="ix">A</span>
+          <span><strong>Scan my Wrapped <span class="badge">Quickest</span></strong><small>Screenshot your Wrapped summary card (plus your Top Songs playlist, if you like). Read on your device, never uploaded.</small></span>
+          <span class="go">Scan →</span>
+        </button>
+        <label class="opt" id="drop">
+          <span class="ix">B</span>
           <span><strong>Spotify data export <span class="badge">Full story</span></strong>
             <small>Drop the .zip (or the JSON files inside it). This is the raw history Wrapped is built from.</small></span>
           <span class="go">Upload ↑</span>
           <input type="file" id="file" accept=".zip,.json,application/zip,application/json" multiple>
         </label>
         <button class="opt" id="btn-connect">
-          <span class="ix">B</span>
+          <span class="ix">C</span>
           <span><strong>Connect Spotify</strong><small>Quicker, but Spotify only shares your top artists and tracks, so you get a lighter version.</small></span>
           <span class="go">Log in →</span>
         </button>
         <button class="opt" id="btn-demo">
-          <span class="ix">C</span>
+          <span class="ix">D</span>
           <span><strong>Demo crew</strong><small>A made-up year for you plus three friends, to see every view.</small></span>
           <span class="go">Play →</span>
         </button>
@@ -340,7 +345,7 @@
         <div class="field"><label for="in-name">Your name</label><input id="in-name" maxlength="24" placeholder="You" autocomplete="nickname"></div>
         <div class="field"><label for="in-wrapped">Your Wrapped link (optional)</label><input id="in-wrapped" type="url" placeholder="https://www.spotify.com/wrapped/share/…" autocomplete="off"></div>
       </div>
-      <p class="note" id="wrapped-note">Spotify doesn't let other sites read what's inside a Wrapped link, so your stats come from your data export. Your link gets pinned to your profile card so friends can open the original next to your expanded version.</p>
+      <p class="note" id="wrapped-note">Spotify doesn't let other sites read what's inside a Wrapped link, so your stats come from screenshots or your data export. Your link gets pinned to your profile card so friends can open the original next to your expanded version.</p>
       <div class="row" id="year-row" style="margin-top:14px"></div>
       <p id="load-status" aria-live="polite"></p>
 

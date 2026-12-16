@@ -45,7 +45,8 @@ const arr = (x, n) => (Array.isArray(x) && x.length === n ? x.map(num) : null);
 export function validate(o) {
   if (!o || o.v !== 1 || !Array.isArray(o.topArtists)) throw new Error('Not an Encore card');
   return {
-    v: 1, kind: o.kind === 'api' ? 'api' : 'export',
+    v: 1, kind: ['api', 'wrapped'].includes(o.kind) ? o.kind : 'export',
+    genre: str(o.genre, 40),
     name: str(o.name, 24) || 'Friend', year: num(o.year) || new Date().getFullYear(),
     wrappedUrl: safeWrappedUrl(o.wrappedUrl),
     totalMin: o.totalMin != null ? num(o.totalMin) : null,
@@ -56,7 +57,7 @@ export function validate(o) {
     streak: o.streak != null ? num(o.streak) : null,
     hours: arr(o.hours, 24), weekdays: arr(o.weekdays, 7), months: arr(o.months, 12), days: arr(o.days, 366), newArtists: arr(o.newArtists, 12),
     topArtists: o.topArtists.slice(0, 50).map(a => ({ name: str(a.name), min: a.min != null ? num(a.min) : undefined, plays: a.plays != null ? num(a.plays) : undefined, first: /^\d{4}-\d\d-\d\d$/.test(a.first) ? a.first : undefined, active: a.active != null ? num(a.active) : undefined, months: arr(a.months, 12) || undefined })),
-    topTracks: (Array.isArray(o.topTracks) ? o.topTracks : []).slice(0, 50).map(t => ({ name: str(t.name), artist: str(t.artist), plays: t.plays != null ? num(t.plays) : undefined, min: t.min != null ? num(t.min) : undefined, peakDay: t.peakDay != null ? num(t.peakDay) : -1, peakPlays: num(t.peakPlays) })),
+    topTracks: (Array.isArray(o.topTracks) ? o.topTracks : []).slice(0, 100).map(t => ({ name: str(t.name), artist: str(t.artist, 200), plays: t.plays != null ? num(t.plays) : undefined, min: t.min != null ? num(t.min) : undefined, peakDay: t.peakDay != null ? num(t.peakDay) : -1, peakPlays: num(t.peakPlays) })),
     loyal: o.loyal ? { name: str(o.loyal.name), active: num(o.loyal.active) } : null,
     binge: o.binge ? { day: num(o.binge.day), min: num(o.binge.min) } : null,
   };

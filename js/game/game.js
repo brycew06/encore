@@ -5,6 +5,7 @@ import { GAMES, gameByKey, buildRounds, scoreRound } from './games.js';
 import { validate } from '../share.js';
 import { summarize } from '../stats.js';
 import { demoPlays, PERSONAS } from '../demo.js';
+import { openScan } from '../scan.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app');
@@ -28,7 +29,7 @@ function sceneFor(s) {
 
 // ---------- identity / cards ----------
 const token = sessionStorage.getItem('encore.token') || (() => { const t = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('encore.token', t); return t; })();
-const savedMe = (() => { try { const m = JSON.parse(localStorage.getItem('encore.me')); return m && Array.isArray(m.topArtists) ? m : null; } catch { return null; } })();
+let savedMe = (() => { try { const m = JSON.parse(localStorage.getItem('encore.me')); return m && Array.isArray(m.topArtists) ? m : null; } catch { return null; } })();
 const DEMO_CARDS = [
   ['you', 'Night owl · indie + electronic'], ['maya', 'Early riser · indie + soul'],
   ['jordan', 'Heavy streamer · electronic + hip-hop'], ['dad', 'Lunchtime · classic soul'],
@@ -182,7 +183,7 @@ function render() {
 // ---------- start screen ----------
 function renderStart(err = '') {
   const pre = cleanCode((location.hash.match(/join=([A-Za-z0-9]+)/) || [])[1]);
-  const opts = (savedMe ? [`<option value="mine">My year · ${esc(savedMe.year)} (${esc(savedMe.topArtists[0]?.name || '')} on top)</option>`] : [])
+  const opts = (savedMe ? [`<option value="mine">${savedMe.kind === 'wrapped' ? 'My Wrapped' : 'My year'} · ${esc(savedMe.year)} (${esc(savedMe.topArtists[0]?.name || '')} on top)</option>`] : [])
     .concat(DEMO_CARDS.map(([k, d]) => `<option value="demo-${k}">Demo card · ${esc(d)}</option>`)).join('');
   app.innerHTML = `
   <section class="screen">
@@ -194,9 +195,10 @@ function renderStart(err = '') {
     <div class="grid2">
       <div class="block br">
         <h3>You</h3>
-        <p class="sub">${savedMe ? 'Your saved year from the Deep Dive is ready to use.' : 'No saved year on this device yet. <a href="./">Load yours in the Deep Dive</a>, or play with a demo card.'}</p>
+        <p class="sub">${savedMe ? `Your ${savedMe.kind === 'wrapped' ? 'Wrapped' : 'year'} is saved on this device and ready to use.` : 'Scan a couple of Wrapped screenshots to play with your own year, or use a demo card for now.'}</p>
         <div class="field"><label for="g-name">Your name</label><input id="g-name" maxlength="20" placeholder="Name" value="${esc(localStorage.getItem('encore.gname') || (savedMe && savedMe.name !== 'You' ? savedMe.name : ''))}"></div>
         <div class="field"><label for="g-card">Play with</label><select id="g-card">${opts}</select></div>
+        <button class="btn ${savedMe ? '' : 'solid '}wide" id="g-scan">${savedMe ? 'Rescan my Wrapped' : 'Scan my Wrapped →'}</button>
       </div>
       <div class="block">
         <h3>Join a room</h3>
@@ -228,6 +230,18 @@ function renderStart(err = '') {
     try { await startGuest(code, me); } catch (e) { $('g-join').disabled = false; $('g-err').textContent = e.message; }
   };
   $('g-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('g-join').click(); });
+  $('g-scan').onclick = () => {
+    const nm = $('g-name').value.trim().slice(0, 20);
+    if (nm) localStorage.setItem('encore.gname', nm);
+    openScan({ name: nm || 'You', onSave: card => {
+      savedMe = validate(card);
+      localStorage.setItem('encore.me', JSON.stringify(savedMe));
+      const code = $('g-code').value;
+      renderStart();
+      $('g-code').value = code;
+      toast(`Saved: ${savedMe.topArtists.length} top artists, ${savedMe.topTracks.length} songs`);
+    } });
+  };
   if (pre) $('g-name').focus();
 }
 
@@ -303,6 +317,8 @@ function renderQuestion(s) {
     body = `<div class="sitout">${sitOutPublic ? "This one's about you, so you sit it out. You'll score from everyone else's misses." : "Psst, this one's yours. Sit tight and don't give it away."}</div>`;
     if (r.kind === 'clues') body = `<div class="clues" id="q-clues"></div>` + body;
     if (r.kind === 'cover') body = `<div class="cover-wrap"><img id="q-cover" src="${esc(r.cover)}" alt=""></div>` + body;
+  } else if (r.kind === 'tiles') {
+    body = `<div class="tiles">${r.tiles.map((t, i) => `<button class="tile" data-v="${i}">${t.picture ? `<img src="${esc(t.picture)}" alt="">` : `<span class="ph">${initial(t.name)}</span>`}<b>${esc(t.name)}</b></button>`).join('')}</div>`;
   } else if (r.kind === 'text') {
     body = `<form class="answer-row" id="q-form"><input id="q-input" maxlength="60" placeholder="${esc(r.placeholder || '')}" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn solid">Lock in</button></form>`;
   } else if (r.kind === 'clues') {
@@ -341,7 +357,7 @@ function renderQuestion(s) {
   } else {
     app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
       if (view.you.answer != null) return;
-      const v = r.kind === 'cover' ? +b.dataset.v : b.dataset.v;
+      const v = r.kind === 'cover' || r.kind === 'tiles' ? +b.dataset.v : b.dataset.v;
       local.choice = b.dataset.v;
       app.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b));
       send(v);
@@ -402,12 +418,13 @@ function renderReveal(s) {
   const owner = rv.ownerId && byId[rv.ownerId];
   const hero = rv.img || owner ? `<div class="reveal-hero">${rv.img ? `<img class="${rv.square ? 'square' : ''}" src="${esc(rv.img)}" alt="">` : `<span class="dot" style="width:110px;height:110px;border-radius:50%;display:grid;place-items:center;font-size:44px;font-weight:800;color:var(--bg);background:${owner.color}">${initial(owner.name)}</span>`}
     <div><h2 style="margin:0">${esc(rv.title || '')}</h2><p class="lead">${esc(rv.sub || '')}</p></div></div>` : `<h2>${esc(rv.title || 'Round over')}</h2><p class="lead">${esc(rv.sub || '')}</p>`;
+  const tiles = rv.tiles ? `<div class="tiles reveal-tiles" style="margin-bottom:18px">${rv.tiles.map(t => `<div class="tile${t.decoy ? ' decoy' : ''}${t.best ? ' best' : ''}">${t.picture ? `<img src="${esc(t.picture)}" alt="">` : `<span class="ph">${initial(t.name)}</span>`}<b>${esc(t.name)}</b><em>${esc(t.label)}</em><span class="by">${t.by.map(id => byId[id] ? `<i style="background:${byId[id].color}" title="${esc(byId[id].name)}">${initial(byId[id].name)}</i>` : '').join('')}</span></div>`).join('')}</div>` : '';
   const list = rv.list ? `<div class="results" style="margin-bottom:16px">${rv.list.map(x => `<div class="res" style="grid-template-columns:1fr"><b>${esc(x)}</b></div>`).join('')}</div>` : '';
   const rows = (res.rows || []).map(x => { const p = byId[x.id] || { name: '?', color: '#888' }; return `<div class="res"><span class="dot" style="background:${p.color}">${initial(p.name)}</span><span><b>${esc(p.name)}</b><small>${esc(x.answer)}${x.note ? ' · ' + esc(x.note) : ''}</small></span><span class="pts${x.points ? '' : ' zero'}">+${x.points}</span></div>`; }).join('')
     || '<p class="sub">Nobody answered in time.</p>';
   app.innerHTML = `<section class="screen">
     <div class="topbar"><span>${esc(s.game.title)} · Round ${r.ri + 1} / ${s.game.total}</span><span id="rv-next"></span></div>
-    <div class="block br">${hero}${list}<div class="results">${rows}</div>
+    <div class="block br">${hero}${tiles}${list}<div class="results">${rows}</div>
     ${role === 'host' ? `<div class="row" style="margin-top:18px"><button class="btn solid" id="rv-go">${r.ri + 1 >= s.game.total ? 'See results →' : 'Next round →'}</button></div>` : ''}</div>
   </section>`;
   $('rv-go') && ($('rv-go').onclick = () => act({ t: 'next' }));

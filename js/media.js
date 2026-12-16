@@ -121,3 +121,81 @@ export function fansLabel(fans) {
   if (fans >= 1e3) return Math.round(fans / 1e3) + 'K fans';
   return fans + ' fans';
 }
+
+// ---------- monthly listeners (kworb top 2,500, refreshed daily by GitHub Actions) ----------
+let listenersP = null;
+export function listenersData() {
+  if (!listenersP) {
+    const url = new URL('../data/listeners.json', import.meta.url);
+    listenersP = fetch(url).then(r => r.json()).then(d => {
+      const map = new Map();
+      for (const [k, v] of Object.entries(d.artists || {})) map.set(norm(k), v);
+      return { map, names: Object.keys(d.artists || {}), cutoff: d.cutoff || 6e6, updated: d.updated || '' };
+    }).catch(() => ({ map: new Map(), names: [], cutoff: 6e6, updated: '' }));
+  }
+  return listenersP;
+}
+export function fmtCount(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return Math.round(n / 1e3) + 'K';
+  return String(n);
+}
+const clamp01 = x => Math.max(0, Math.min(1, x));
+
+/**
+ * How niche an artist is. Listed artists get exact monthly listeners; everyone else is "Under 6M",
+ * the top tier, with Deezer fan counts only used to break ties inside it.
+ * → { name, listeners|null, label, score (10–100), picture, fans }
+ */
+export async function artistReach(name) {
+  const [data, info] = await Promise.all([listenersData(), artistInfo(name)]);
+  const cutoff = data.cutoff;
+  let listeners = data.map.get(norm(name)) ?? null;
+  if (info.demo) { const h = hash(name + 'L'); listeners = h % 2 ? Math.round(cutoff * Math.pow(10, (h % 1000) / 1000 * 1.2)) : null; }
+  let score;
+  if (listeners) {
+    const t = (Math.log10(listeners) - Math.log10(cutoff)) / (Math.log10(130e6) - Math.log10(cutoff));
+    score = Math.round(60 - 50 * clamp01(t));
+  } else if (info.fans == null) score = 80;
+  else score = Math.round(75 + 25 * clamp01((6 - Math.log10(Math.max(1, info.fans))) / 3));
+  const short = listeners ? fmtCount(listeners) : `Under ${Math.floor(cutoff / 1e6)}M`;
+  return { name, listeners, short, label: short + ' monthly listeners', score, picture: info.picture, fans: info.fans };
+}
+
+// ---------- checking names read from screenshots ----------
+function lev(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= n; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return d[n];
+}
+/**
+ * Match a name read off a screenshot to a real artist.
+ * Handles small misreads ("Jordon Davis") and names Spotify cut off ("Florida Georgia Li…").
+ * → { name, picture, ok } — ok=false means no confident match (keep what was read, flag it).
+ */
+export async function checkArtist(raw) {
+  const read = String(raw || '').replace(/[.…,\s]+$/, '').trim();
+  const n = norm(read);
+  if (n.length < 2) return null;
+  const k = 'c:' + n;
+  if (cache[k]) return cache[k];
+  let out = { name: read, picture: null, ok: false };
+  try {
+    const d = await enqueue(() => jsonp('https://api.deezer.com/search/artist?limit=8&q=' + encodeURIComponent(read)));
+    const list = (d?.data || []).map(x => ({ x, k: norm(x.name) }));
+    const tol = n.length >= 10 ? 2 : n.length >= 5 ? 1 : 0;
+    const hit = list.find(c => c.k === n)
+      || list.find(c => c.k.replace(/ /g, '') === n.replace(/ /g, ''))
+      || list.find(c => lev(c.k, n) <= tol)
+      || (n.length >= 6 ? list.find(c => c.k.startsWith(n + ' ') || (c.k.startsWith(n) && c.k.length - n.length <= 12)) : null);
+    if (hit) {
+      out = { name: hit.x.name, picture: hit.x.picture_medium || null, ok: true };
+      cache['a:' + norm(hit.x.name)] = { name: hit.x.name, fans: hit.x.nb_fan ?? null, picture: hit.x.picture_medium || null };
+    }
+    cache[k] = out; persist();
+  } catch { /* offline: leave unflagged? flag so the user looks */ }
+  return out;
+}
